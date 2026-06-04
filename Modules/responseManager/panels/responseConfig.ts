@@ -187,7 +187,7 @@ function buildResponseConfigContainer(context: PanelContext, group: ResponseGrou
   // Response list with edit buttons
   if (responses.length > 0) {
     container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(`**Responses** (${responses.length}) — ${totalLength}/${maxLength} chars`)
+      new TextDisplayBuilder().setContent(`**Responses** (${responses.length}) - ${totalLength}/${maxLength} chars`)
     );
 
     paginated.items.forEach((response, idx) => {

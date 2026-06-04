@@ -86,7 +86,7 @@ function getGroupIdFromContext(context: PanelContext): { groupId: string | undef
   const editingId = getEditingGroupId(guildId, userId);
 
   if (editingId) {
-    // Reached via page state backup — treat as messages source
+    // Reached via page state backup - treat as messages source
     return { groupId: editingId, isNew: false, source: 'messages' };
   }
 

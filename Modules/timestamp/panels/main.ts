@@ -92,7 +92,7 @@ function buildMainContainer(context: PanelContext, state: TimestampSessionState,
 
   // Get user's current time
   const userAdjustedTime = getUserAdjustedDateFromPrefs(prefs);
-  const userTimeStr = userAdjustedTime.toLocaleTimeString('en-GB', { hour12: true });
+  const userTimeStr = userAdjustedTime.toLocaleTimeString('en-GB', { hourCycle: 'h12' });
   const timeLink = getTimeIsLink(userAdjustedTime);
 
   // Build input date from state
@@ -241,7 +241,7 @@ function addComponentsToContainer(container: ContainerBuilder, state: TimestampS
   const prefs = loadUserPrefs(context.userId);
   const tzDisplay = getTimezoneDisplayFromPrefs(prefs);
   const userAdjustedTime = getUserAdjustedDateFromPrefs(prefs);
-  const userTimeStr = userAdjustedTime.toLocaleTimeString('en-GB', { hour12: true });
+  const userTimeStr = userAdjustedTime.toLocaleTimeString('en-GB', { hourCycle: 'h12' });
 
   container.addSeparatorComponents(
     new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small)

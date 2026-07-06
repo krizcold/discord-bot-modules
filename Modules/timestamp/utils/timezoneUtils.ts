@@ -119,7 +119,7 @@ export function getCurrentTimeInTimezone(ianaTimezone: string): string {
       timeZone: ianaTimezone,
       hour: '2-digit',
       minute: '2-digit',
-      hour12: true,
+      hourCycle: 'h12',
     });
   } catch {
     return 'Invalid timezone';

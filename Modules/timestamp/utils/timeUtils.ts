@@ -85,7 +85,7 @@ export function generateUtcOptions(): Array<{ label: string; value: string; desc
     const previewTime = previewDate.toLocaleTimeString('en-GB', {
       hour: '2-digit',
       minute: '2-digit',
-      hour12: true,
+      hourCycle: 'h12',
     });
 
     const sign = offset >= 0 ? '+' : '';
@@ -206,7 +206,7 @@ export function getUserCurrentTime(utcOffset: number, minuteModifier: number = 0
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
-    hour12: true,
+    hourCycle: 'h12',
   });
 }
 

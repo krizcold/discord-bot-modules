@@ -8,7 +8,8 @@ export {
   updateGiveaway,
   removeGiveaway,
   getAllGiveaways,
-  addParticipant
+  addParticipant,
+  removeParticipant
 } from './data/crud';
 
 // User data
@@ -22,6 +23,11 @@ export {
   scheduleGiveawayEnd,
   scheduleExistingGiveaways
 } from './scheduling/scheduler';
+
+// Live reaction entry tracking
+export {
+  registerGiveawayReactionTracking
+} from './reactionTracking';
 
 // Ending
 export {

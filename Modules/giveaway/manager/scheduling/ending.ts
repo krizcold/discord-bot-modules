@@ -5,6 +5,7 @@ import {
   MessageFlags,
 } from 'discord.js';
 import { unregisterReactionHandler } from '@internal/events/messageReactionAdd/reactionHandler';
+import { unregisterReactionRemoveHandler } from '@internal/events/messageReactionRemove/reactionRemoveHandler';
 import { getGiveaway, updateGiveaway } from '../data/crud';
 import { isChannelDefinitelySendable } from '../types';
 import { activeTimers } from '../cache';
@@ -107,9 +108,10 @@ export async function processEndedGiveaway(client: Client, giveawayId: string, g
   logger.info(`Processing end for giveaway ${giveawayId}`);
   const giveaway = getGiveaway(giveawayId, guildId);
 
-  // Unregister reaction handler if it was a reaction giveaway
+  // Unregister reaction handlers if it was a reaction giveaway
   if (giveaway && giveaway.entryMode === 'reaction' && giveaway.messageId) {
     unregisterReactionHandler(client, giveaway.messageId);
+    unregisterReactionRemoveHandler(client, giveaway.messageId);
   }
 
   if (!giveaway || (giveaway.ended && !giveaway.cancelled)) {
@@ -238,9 +240,10 @@ export async function cancelGiveaway(client: Client, giveawayId: string, guildId
     return false;
   }
 
-  // Unregister reaction handler if it was a reaction giveaway
+  // Unregister reaction handlers if it was a reaction giveaway
   if (giveaway.entryMode === 'reaction' && giveaway.messageId) {
     unregisterReactionHandler(client, giveaway.messageId);
+    unregisterReactionRemoveHandler(client, giveaway.messageId);
   }
 
   if (giveaway.cancelled) {

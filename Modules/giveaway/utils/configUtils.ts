@@ -4,7 +4,9 @@
  * and avoids duplicating config loading logic across multiple files.
  */
 
-import { getMergedConfig } from '@internal/utils/configManager';
+import { getModuleSetting } from '@internal/utils/settings/settingsStorage';
+
+const MODULE_NAME = 'giveaway';
 
 /**
  * Interface for Giveaway configuration
@@ -40,27 +42,23 @@ export interface GiveawayConfig {
  * @returns The merged configuration object
  */
 export function getGiveawayConfig(guildId: string | null): GiveawayConfig {
-  const config = getMergedConfig('giveaway-config.json', guildId);
-
-  // Transform the flat config into our structured interface
-  // This handles both old-style flat configs and new nested configs
   return {
-    itemsPerPage: config.properties?.itemsPerPage?.value ?? 10,
-    nameDisplayCap: config.properties?.nameDisplayCap?.value ?? 25,
+    itemsPerPage: getModuleSetting<number>(MODULE_NAME, 'itemsPerPage', guildId) ?? 8,
+    nameDisplayCap: getModuleSetting<number>(MODULE_NAME, 'nameDisplayCap', guildId) ?? 25,
 
     colors: {
-      createPanel: config.properties?.['colors.createPanel']?.value ?? '0x5865F2',
-      listPanel: config.properties?.['colors.listPanel']?.value ?? '0x1ABC9C',
-      mainPanel: config.properties?.['colors.mainPanel']?.value ?? '0x5865F2',
-      detailPanelActive: config.properties?.['colors.detailPanelActive']?.value ?? '0x2ECC71',
-      detailPanelEnded: config.properties?.['colors.detailPanelEnded']?.value ?? '0xF39C12',
-      detailPanelCancelled: config.properties?.['colors.detailPanelCancelled']?.value ?? '0xE91E63',
-      activeGiveaway: config.properties?.['colors.activeGiveaway']?.value ?? '0x2ECC71'
+      createPanel: getModuleSetting<string>(MODULE_NAME, 'colorCreatePanel', guildId) ?? '0x5865F2',
+      listPanel: getModuleSetting<string>(MODULE_NAME, 'colorListPanel', guildId) ?? '0x1ABC9C',
+      mainPanel: getModuleSetting<string>(MODULE_NAME, 'colorMainPanel', guildId) ?? '0x5865F2',
+      detailPanelActive: getModuleSetting<string>(MODULE_NAME, 'colorDetailActive', guildId) ?? '0x2ECC71',
+      detailPanelEnded: getModuleSetting<string>(MODULE_NAME, 'colorDetailEnded', guildId) ?? '0xF39C12',
+      detailPanelCancelled: getModuleSetting<string>(MODULE_NAME, 'colorDetailCancelled', guildId) ?? '0xE91E63',
+      activeGiveaway: getModuleSetting<string>(MODULE_NAME, 'colorActiveGiveaway', guildId) ?? '0x2ECC71'
     },
 
     labels: {
-      enterButton: config.properties?.['labels.enterButton']?.value ?? '🎉 Enter Giveaway',
-      triviaButton: config.properties?.['labels.triviaButton']?.value ?? '✏️ Answer Trivia'
+      enterButton: getModuleSetting<string>(MODULE_NAME, 'labelEnterButton', guildId) ?? '🎉 Enter Giveaway',
+      triviaButton: getModuleSetting<string>(MODULE_NAME, 'labelTriviaButton', guildId) ?? '✏️ Answer Trivia'
     }
   };
 }

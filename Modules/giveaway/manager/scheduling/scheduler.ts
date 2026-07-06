@@ -1,19 +1,22 @@
 import { Client } from 'discord.js';
 import { Giveaway } from '@bot/types/commandTypes';
 import { unregisterReactionHandler } from '@internal/events/messageReactionAdd/reactionHandler';
+import { unregisterReactionRemoveHandler } from '@internal/events/messageReactionRemove/reactionRemoveHandler';
 import { listGuilds, loadModuleData } from '@internal/utils/dataManager';
 import { getGiveaway } from '../data/crud';
 import { activeTimers, giveawaysCache } from '../cache';
 import { processEndedGiveaway } from './ending';
+import { registerGiveawayReactionTracking } from '../reactionTracking';
 import { createLogger } from '@internal/utils/logger';
 
 const logger = createLogger('Giveaway');
 
 export function scheduleGiveawayEnd(client: Client, giveaway: Giveaway): void {
   if (giveaway.ended || giveaway.cancelled) {
-    // Ensure reaction handler is cleaned up if somehow missed
+    // Ensure reaction handlers are cleaned up if somehow missed
     if (giveaway.entryMode === 'reaction' && giveaway.messageId) {
       unregisterReactionHandler(client, giveaway.messageId);
+      unregisterReactionRemoveHandler(client, giveaway.messageId);
     }
     return;
   }
@@ -68,6 +71,9 @@ export function scheduleExistingGiveaways(client: Client): void {
     for (const giveaway of giveaways) {
       if (giveaway.endTime > Date.now()) {
         scheduleGiveawayEnd(client, giveaway);
+        // Reaction handlers are in-memory only - re-register tracking for
+        // active reaction giveaways so entries/unreacts survive restarts
+        registerGiveawayReactionTracking(client, giveaway);
         scheduledCount++;
       } else {
         // If endtime is past, but it wasn't marked ended (e.g. bot restart)

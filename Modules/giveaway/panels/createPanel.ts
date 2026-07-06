@@ -16,7 +16,6 @@ import { StoredPendingGiveaway, isSendableChannel } from '../types';
 import { Giveaway } from '@bot/types/commandTypes';
 import { createV2Response, V2Colors } from '@internal/utils/panel/v2';
 import { closePanelWithSuccess } from '@internal/utils/panel/panelResponseUtils';
-import { registerReactionHandler } from '@internal/events/messageReactionAdd/reactionHandler';
 import * as giveawayManager from '../manager/giveawayManager';
 import { buildGiveawayAnnouncementV2, MessageFlags } from '../utils/embedBuilder';
 import {
@@ -173,19 +172,9 @@ async function handleStartGiveaway(
     // Delete the pending giveaway
     deletePendingGiveaway(guildId, pending.id);
 
-    // Register reaction handler if needed
+    // Register reaction tracking (add + remove handlers) if needed
     if (createdGiveaway.entryMode === 'reaction' && createdGiveaway.reactionIdentifier && createdGiveaway.reactionDisplayEmoji) {
-      registerReactionHandler(
-        context.client,
-        createdGiveaway.messageId,
-        createdGiveaway.reactionIdentifier,
-        async (client, reaction, user) => {
-          if (reaction.message.id === createdGiveaway.messageId && !user.bot) {
-            giveawayManager.addParticipant(createdGiveaway.id, user.id, guildId);
-          }
-        },
-        { endTime: createdGiveaway.endTime, guildId: createdGiveaway.guildId }
-      );
+      giveawayManager.registerGiveawayReactionTracking(context.client, createdGiveaway);
 
       // Add initial reaction
       try {

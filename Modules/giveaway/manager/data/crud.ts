@@ -104,3 +104,11 @@ export function addParticipant(giveawayId: string, userId: string, guildId: stri
   giveaway.participants.push(userId);
   return updateGiveaway(giveawayId, { participants: giveaway.participants }, guildId);
 }
+
+export function removeParticipant(giveawayId: string, userId: string, guildId: string): boolean {
+  const giveaway = getGiveaway(giveawayId, guildId);
+  if (!giveaway || giveaway.ended || giveaway.cancelled || giveaway.endTime <= Date.now()) return false;
+  if (!giveaway.participants.includes(userId)) return false;
+  const participants = giveaway.participants.filter(id => id !== userId);
+  return updateGiveaway(giveawayId, { participants }, guildId);
+}

@@ -26,7 +26,7 @@ import {
   createButtonRow,
   V2Colors,
 } from '@internal/utils/panel/v2';
-import { getMergedConfig } from '@internal/utils/configManager';
+import { getModuleSetting } from '@internal/utils/settings/settingsStorage';
 
 import { getAllGroups } from '../manager/data';
 import { RoleAssignmentGroup } from '../types/roleAssign';
@@ -44,9 +44,6 @@ import {
   createPendingAssignment,
   updatePendingAssignment,
 } from '../state';
-
-// Settings schema ID
-const SETTINGS_SCHEMA_ID = 'role-assign-settings';
 
 // Default max groups per guild
 const DEFAULT_MAX_GROUPS = 8;
@@ -135,8 +132,7 @@ function buildMessageLink(guildId: string, channelId: string, messageId: string,
  * Get max groups setting
  */
 function getMaxGroups(guildId: string): number {
-  const config = getMergedConfig(SETTINGS_SCHEMA_ID, guildId);
-  return config.properties?.['limits.maxGroups']?.value ?? DEFAULT_MAX_GROUPS;
+  return getModuleSetting<number>(MODULE_NAME, 'limits.maxGroups', guildId) ?? DEFAULT_MAX_GROUPS;
 }
 
 /**

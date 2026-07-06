@@ -1,7 +1,7 @@
 import { Client, MessageReaction, User } from 'discord.js';
 import { registerButtonHandler } from '@internal/events/interactionCreate/buttonHandler';
-import { registerReactionHandler } from '@internal/events/messageReactionAdd/reactionHandler';
-import { registerReactionRemoveHandler } from '@internal/events/messageReactionRemove/reactionRemoveHandler';
+import { registerReactionHandler, unregisterReactionHandler } from '@internal/events/messageReactionAdd/reactionHandler';
+import { registerReactionRemoveHandler, unregisterReactionRemoveHandler } from '@internal/events/messageReactionRemove/reactionRemoveHandler';
 import { RegisteredReactionInfo } from '@bot/types/commandTypes';
 import { RA_ROLE_BTN_PREFIX } from '../constants/prefixes';
 import { handleRoleButtonClick } from './roleButton';
@@ -46,14 +46,15 @@ export function registerReactionHandlersForGroup(
 
     for (const role of rolesForMessage) {
       if (role.emoji) {
-        // Register reaction add handler
+        // Register reaction add handler. trackCollectedUsers: false - role
+        // handlers are permanent toggles, not one-shot-per-user entries
         registerReactionHandler(
           client,
           messageId,
           role.emoji,
           (c: Client, reaction: MessageReaction, user: User, self: RegisteredReactionInfo) =>
             handleRoleReaction(c, reaction, user, self, group, role.roleId),
-          { guildId: group.guildId }
+          { guildId: group.guildId, trackCollectedUsers: false }
         );
 
         // Register reaction remove handler for persistent mode
@@ -69,6 +70,21 @@ export function registerReactionHandlersForGroup(
         }
       }
     }
+  }
+}
+
+/**
+ * Remove every reaction handler registered for a group's messages. Must run
+ * on the OLD group at every teardown (delete, publish-replace, save-edit)
+ * or dead messageId/emoji keys stay live in the client maps.
+ */
+export function unregisterReactionHandlersForGroup(
+  client: Client,
+  group: RoleAssignmentGroup
+): void {
+  for (const messageId of group.messageIds) {
+    unregisterReactionHandler(client, messageId);
+    unregisterReactionRemoveHandler(client, messageId);
   }
 }
 

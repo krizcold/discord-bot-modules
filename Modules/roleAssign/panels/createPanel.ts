@@ -25,7 +25,7 @@ import { PendingRoleAssignment, LIMITS, ReactionPersistMode, RoleAssignmentGroup
 import { COLOR_PRESETS } from '@bot/types/settingsTypes';
 import { addGroup, getGroup, removeGroup } from '../manager/data';
 import { buildGroupMessages, toMessageCreateOptions } from '../utils/messageBuilder';
-import { registerReactionHandlersForGroup } from '../handlers/registry';
+import { registerReactionHandlersForGroup, unregisterReactionHandlersForGroup } from '../handlers/registry';
 import {
   createPendingAssignment,
   getPendingAssignment,
@@ -604,6 +604,7 @@ async function handlePublishAction(
     if (pending.isEditing && pending.originalGroupId) {
       const oldGroup = getGroup(pending.originalGroupId, guildId);
       if (oldGroup) {
+        unregisterReactionHandlersForGroup(client, oldGroup);
         for (const oldMsgId of oldGroup.messageIds) {
           try {
             const oldChannel = await client.channels.fetch(oldGroup.channelId);
@@ -742,6 +743,7 @@ async function handleSaveEditAction(
       updatedAt: Date.now(),
     };
 
+    unregisterReactionHandlersForGroup(client, oldGroup);
     removeGroup(oldGroup.id, guildId);
     addGroup(updatedGroup);
 
@@ -778,6 +780,7 @@ async function handleDeleteAction(
   if (pending.isEditing && pending.originalGroupId) {
     const oldGroup = getGroup(pending.originalGroupId, guildId);
     if (oldGroup) {
+      unregisterReactionHandlersForGroup(client, oldGroup);
       for (const oldMsgId of oldGroup.messageIds) {
         try {
           const oldChannel = await client.channels.fetch(oldGroup.channelId);
@@ -1316,7 +1319,7 @@ export function buildCreatePanelResponse(
 
 function buildButtonPreviewText(count: number): string {
   if (count === 0) {
-    return '`[+ Add roles to see preview]`';
+    return '`[●]` `[●]` `[●]`';
   }
 
   const perMessage = LIMITS.BUTTONS_PER_MESSAGE;
@@ -1348,7 +1351,7 @@ function buildButtonPreviewText(count: number): string {
 
 function buildReactionPreviewText(count: number): string {
   if (count === 0) {
-    return 'Add roles with emojis to see preview';
+    return '⬜ ⬜ ⬜';
   }
 
   const perMessage = LIMITS.REACTIONS_PER_MESSAGE;
@@ -1393,20 +1396,31 @@ function addPreviewContent(container: ContainerBuilder, pending: PendingRoleAssi
       ? (pending.embedDescription.length > 60 ? pending.embedDescription.substring(0, 60) + '...' : pending.embedDescription)
       : '_Description_';
 
-    // Prepend blockquote to each line of button preview for embed-inside
-    const quotedButtonPreview = buttonPreview.split('\n').map(line => `> ${line}`).join('\n');
-
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `> **${title}**\n> ${desc}\n${quotedButtonPreview}`
-      )
-    );
+    // Buttons live inside the embed container, so their placeholders are
+    // blockquoted with it; reactions are always physically below the message
+    if (interactionMode === 'button') {
+      const quotedButtonPreview = buttonPreview.split('\n').map(line => `> ${line}`).join('\n');
+      container.addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          `> **${title}**\n> ${desc}\n${quotedButtonPreview}`
+        )
+      );
+    } else {
+      container.addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          `> **${title}**\n> ${desc}\n\n${buttonPreview}`
+        )
+      );
+    }
   } else if (displayMode === 'embed-outside') {
     const title = pending.embedTitle || '_Title_';
+    const desc = pending.embedDescription
+      ? (pending.embedDescription.length > 60 ? pending.embedDescription.substring(0, 60) + '...' : pending.embedDescription)
+      : '_Description_';
 
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `> **${title}** *(embed)*\n\n${buttonPreview}`
+        `> **${title}** *(embed)*\n> ${desc}\n\n${buttonPreview}`
       )
     );
   } else {

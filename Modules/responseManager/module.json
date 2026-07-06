@@ -11,28 +11,6 @@
     "required": {},
     "optional": {}
   },
-  "configSchema": {
-    "id": "response-manager-config.json",
-    "name": "Response Manager Config",
-    "description": "Configuration for the response manager module",
-    "properties": {
-      "maxGroups": {
-        "type": "number",
-        "default": 50,
-        "description": "Maximum number of response groups per guild"
-      },
-      "maxResponseLength": {
-        "type": "number",
-        "default": 10000,
-        "description": "Maximum total characters for all responses combined per group"
-      },
-      "maxHistoryEntries": {
-        "type": "number",
-        "default": 10,
-        "description": "Maximum number of response history entries to keep per guild"
-      }
-    }
-  },
   "dataSchema": {
     "files": [
       {

@@ -6,20 +6,18 @@
  */
 
 import { loadModuleData, saveModuleData } from '@internal/utils/dataManager';
-import { getMergedConfig } from '@internal/utils/configManager';
+import { getModuleSetting } from '@internal/utils/settings/settingsStorage';
 import { ResponseHistoryEntry, ResponseHistoryStorage, ResponseType } from '../types/responseManager';
 
 const MODULE_NAME = 'response-manager';
 const HISTORY_FILE = 'history.json';
-const CONFIG_FILE = 'response-manager-config.json';
 const DEFAULT_MAX_ENTRIES = 10;
 
 /**
- * Get max history entries from config
+ * Get max history entries from settings
  */
 function getMaxHistoryEntries(guildId: string): number {
-  const config = getMergedConfig(CONFIG_FILE, guildId);
-  return config.properties?.maxHistoryEntries?.value ?? DEFAULT_MAX_ENTRIES;
+  return getModuleSetting<number>(MODULE_NAME, 'maxHistoryEntries', guildId) ?? DEFAULT_MAX_ENTRIES;
 }
 
 /**

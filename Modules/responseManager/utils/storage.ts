@@ -3,7 +3,7 @@
  */
 
 import { loadModuleData, saveModuleData } from '@internal/utils/dataManager';
-import { getMergedConfig } from '@internal/utils/configManager';
+import { getModuleSetting } from '@internal/utils/settings/settingsStorage';
 import {
   ResponseGroup,
   ResponseManagerStorage,
@@ -13,14 +13,12 @@ import { DEFAULT_MAX_GROUPS } from '../panels/constants';
 
 const MODULE_NAME = 'response-manager';
 const STORAGE_FILE = 'groups.json';
-const CONFIG_FILE = 'response-manager-config.json';
 
 /**
- * Get max groups from config (with default fallback)
+ * Get max groups from settings (with default fallback)
  */
 function getMaxGroups(guildId: string): number {
-  const config = getMergedConfig(CONFIG_FILE, guildId);
-  return config.properties?.maxGroups?.value ?? DEFAULT_MAX_GROUPS;
+  return getModuleSetting<number>(MODULE_NAME, 'maxGroups', guildId) ?? DEFAULT_MAX_GROUPS;
 }
 
 /**

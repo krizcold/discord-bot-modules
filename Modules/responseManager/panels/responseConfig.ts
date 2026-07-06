@@ -30,7 +30,7 @@ import {
   V2Colors,
 } from '@internal/utils/panel/v2';
 import { paginate } from '@internal/utils/panel/paginationUtils';
-import { getMergedConfig } from '@internal/utils/configManager';
+import { getModuleSetting } from '@internal/utils/settings/settingsStorage';
 
 import { getGroup, updateGroup } from '../utils/storage';
 import {
@@ -50,14 +50,12 @@ import {
 } from './constants';
 
 const MODULE_NAME = 'response-manager';
-const CONFIG_FILE = 'response-manager-config.json';
 
 /**
- * Get max response length from config
+ * Get max response length from settings
  */
 function getMaxResponseLength(guildId: string): number {
-  const config = getMergedConfig(CONFIG_FILE, guildId);
-  return config.properties?.maxResponseLength?.value ?? DEFAULT_MAX_RESPONSE_LENGTH;
+  return getModuleSetting<number>(MODULE_NAME, 'maxResponseLength', guildId) ?? DEFAULT_MAX_RESPONSE_LENGTH;
 }
 
 /**

@@ -10,7 +10,7 @@
  * - reloadSeconds: time to restore 1 charge
  */
 
-import { CooldownConfig, ResponseGroup } from '../types/responseManager';
+import { CooldownConfig, ResponseGroup, activeKeywords } from '../types/responseManager';
 
 /**
  * Cooldown state for a group or keyword
@@ -106,7 +106,7 @@ export function checkKeywordCooldown(
   keywordPattern: string
 ): boolean {
   // Only apply per-keyword cooldown if >1 keyword
-  if (!group.keywords || group.keywords.length <= 1) {
+  if (activeKeywords(group).length <= 1) {
     return true;
   }
 
@@ -194,7 +194,7 @@ export function recordTrigger(
   }
 
   // Update keyword cooldown (only if >1 keyword)
-  if (group.keywords && group.keywords.length > 1) {
+  if (activeKeywords(group).length > 1) {
     const keywordConfig = group.keywordCooldown;
     if (keywordConfig && keywordConfig.charges > 0) {
       const key = `keyword:${keywordPattern}`;

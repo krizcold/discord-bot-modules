@@ -37,7 +37,7 @@ import {
   getOptionTypeDisplay,
   CommandInfo,
 } from '../utils/commandUtils';
-import { ResponseGroup } from '../types/responseManager';
+import { ResponseGroup, activeKeywords } from '../types/responseManager';
 import {
   COMMAND_CONFIG_PANEL_ID,
   EDITOR_PANEL_ID,
@@ -91,7 +91,7 @@ async function buildCommandConfigContainer(
   // Help text
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-      '-# Select a command to trigger when keywords match. ' +
+      '-# Select a command to trigger when this group matches a message. ' +
       'Pattern variables like `{hour}` can be mapped to command arguments.'
     )
   );
@@ -135,7 +135,7 @@ async function buildCommandConfigContainer(
 
       // Show pattern variables available
       const allVars = new Set<string>();
-      group.keywords?.forEach(k => k.variables.forEach(v => allVars.add(v)));
+      activeKeywords(group).forEach(k => k.variables.forEach(v => allVars.add(v)));
 
       if (allVars.size > 0) {
         container.addTextDisplayComponents(

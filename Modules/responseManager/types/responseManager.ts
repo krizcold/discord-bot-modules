@@ -5,7 +5,17 @@
 /**
  * Match modes for keyword matching
  */
-export type MatchMode = 'exact' | 'contains' | 'startsWith' | 'word';
+export type MatchMode = 'exact' | 'contains' | 'startsWith' | 'word' | 'any';
+
+export const ANY_MESSAGE_KEYWORD = 'Any message';
+
+export function usesKeywords(group: { matchMode?: MatchMode }): boolean {
+  return group.matchMode !== 'any';
+}
+
+export function activeKeywords(group: { matchMode?: MatchMode; keywords?: KeywordPattern[] }): KeywordPattern[] {
+  return usesKeywords(group) ? group.keywords || [] : [];
+}
 
 /**
  * Response types - what action to take when triggered
@@ -86,6 +96,8 @@ export interface ResponseGroup {
   // History tracking - record this group's triggers in history (default: true)
   // Set to false for meta-responses like "what did the bot react to?" to avoid loops
   trackHistory?: boolean;
+
+  oncePerMember?: boolean;
 }
 
 /**

@@ -29,7 +29,7 @@ import {
 import { getAllGroups } from '../utils/storage';
 import { detectOverlaps, formatOverlapWarning } from '../utils/overlapDetector';
 import { getPanelState, updatePanelState, setEditingGroupId } from '../utils/pageState';
-import { ResponseGroup } from '../types/responseManager';
+import { ResponseGroup, usesKeywords } from '../types/responseManager';
 import {
   LIST_PANEL_ID,
   ITEMS_PER_PAGE,
@@ -76,7 +76,11 @@ function formatGroupSummary(group: ResponseGroup): string {
   }
 
   // Keyword count
-  parts.push(`${group.keywords.length} keyword(s)`);
+  parts.push(usesKeywords(group) ? `${(group.keywords || []).length} keyword(s)` : 'any message');
+
+  if (group.oncePerMember === true) {
+    parts.push('once per member');
+  }
 
   return parts.join(' · ');
 }
@@ -113,7 +117,8 @@ function buildListContainer(
       new TextDisplayBuilder().setContent(
         '**No response groups configured**\n\n' +
         'Create a response group to automatically react, reply, or trigger commands ' +
-        'when specific keywords are detected in messages.'
+        'when specific keywords are detected in messages, or on any message. ' +
+        'A group can also answer each member only once in each channel.'
       )
     );
   } else {

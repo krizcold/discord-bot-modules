@@ -47,7 +47,7 @@ import {
   setEditingGroupId,
   clearPanelState,
 } from '../utils/pageState';
-import { ResponseGroup, MatchMode, ResponseType } from '../types/responseManager';
+import { ResponseGroup, MatchMode, ResponseType, usesKeywords, activeKeywords } from '../types/responseManager';
 import { formatResponsePreview } from '../utils/responseVariables';
 import {
   EDITOR_PANEL_ID,
@@ -98,6 +98,7 @@ function getMatchModeDisplay(mode: MatchMode): string {
     case 'contains': return 'Contains';
     case 'startsWith': return 'Starts With';
     case 'word': return 'Word Boundary';
+    case 'any': return 'Any Message';
     default: return mode;
   }
 }
@@ -164,7 +165,9 @@ function buildEditorContainer(
   );
 
   // Keywords section with edit button accessory
-  const keywordsDisplay = formatKeywordsPreview(group.keywords || []);
+  const keywordsDisplay = usesKeywords(group)
+    ? formatKeywordsPreview(group.keywords || [])
+    : '-# Not used: Any Message answers every message';
   container.addSectionComponents(
     new SectionBuilder()
       .addTextDisplayComponents(
@@ -239,7 +242,7 @@ function buildEditorContainer(
   // Cooldown section with edit button accessory
   const groupCd = group.groupCooldown || { charges: 0, reloadSeconds: 1 };
   const keywordCd = group.keywordCooldown || { charges: 0, reloadSeconds: 0 };
-  const hasMultiKeywords = (group.keywords?.length || 0) > 1;
+  const hasMultiKeywords = activeKeywords(group).length > 1;
 
   let cooldownPreview: string;
   if (groupCd.charges === 0 && (!hasMultiKeywords || (keywordCd.charges === 0 && keywordCd.reloadSeconds === 0))) {
@@ -266,6 +269,23 @@ function buildEditorContainer(
           .setCustomId(`panel_${EDITOR_PANEL_ID}_btn_${BTN.EDIT_COOLDOWN}`)
           .setLabel('Configure')
           .setStyle(ButtonStyle.Secondary)
+      )
+  );
+
+  const oncePerMember = group.oncePerMember === true;
+  container.addSectionComponents(
+    new SectionBuilder()
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(`👤 **Once per Member:** ${oncePerMember ? 'Enabled' : 'Disabled'}`),
+        new TextDisplayBuilder().setContent(oncePerMember
+          ? '-# Each member is answered once in each channel. Members who wrote before this was enabled are answered once too, since the bot has no list of them. Disabling it keeps the list of who was answered.'
+          : '-# When enabled, each member is answered once in each channel, also members who wrote before, since the bot has no list of them.')
+      )
+      .setButtonAccessory(
+        new ButtonBuilder()
+          .setCustomId(`panel_${EDITOR_PANEL_ID}_btn_${BTN.TOGGLE_ONCE}`)
+          .setLabel(oncePerMember ? 'Disable' : 'Enable')
+          .setStyle(oncePerMember ? ButtonStyle.Success : ButtonStyle.Secondary)
       )
   );
 
@@ -297,6 +317,7 @@ function buildEditorContainer(
           { label: 'Contains', value: 'contains', description: 'Keyword anywhere in message', default: group.matchMode === 'contains' },
           { label: 'Starts With', value: 'startsWith', description: 'Message starts with keyword', default: group.matchMode === 'startsWith' },
           { label: 'Word Boundary', value: 'word', description: 'Keyword as whole word', default: group.matchMode === 'word' || !group.matchMode },
+          { label: 'Any Message', value: 'any', description: 'Every message, also a picture or sticker; no keywords needed', default: group.matchMode === 'any' },
         ])
     )
   );
@@ -419,6 +440,19 @@ const editorPanel: PanelOptions = {
         });
       } else {
         toggleGroup(guildId, (group as ResponseGroup).id);
+      }
+      return buildEditorResponse(context);
+    }
+
+    if (buttonId === BTN.TOGGLE_ONCE) {
+      const oncePerMember = group.oncePerMember !== true;
+      if (isNew) {
+        const state = getPanelState(guildId, userId);
+        updatePanelState(guildId, userId, {
+          pendingGroup: { ...state.pendingGroup, oncePerMember }
+        });
+      } else {
+        updateGroup(guildId, (group as ResponseGroup).id, { oncePerMember });
       }
       return buildEditorResponse(context);
     }

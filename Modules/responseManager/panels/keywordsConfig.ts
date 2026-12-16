@@ -36,7 +36,7 @@ import {
   getEditingGroupId,
 } from '../utils/pageState';
 import { parsePatterns } from '../utils/patternParser';
-import { ResponseGroup } from '../types/responseManager';
+import { ResponseGroup, usesKeywords } from '../types/responseManager';
 import {
   KEYWORDS_PANEL_ID,
   BTN,
@@ -111,6 +111,11 @@ function buildKeywordsContainer(
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(`-# ${keywords.length} keyword${keywords.length !== 1 ? 's' : ''} configured`)
   );
+  if (!usesKeywords(group)) {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent('-# This group uses the Any Message match mode: it answers every message and does not use these keywords. They are kept for another match mode.')
+    );
+  }
 
   container.addSeparatorComponents(createSeparator());
 

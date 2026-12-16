@@ -40,7 +40,7 @@ import {
   CommandInfo,
   CommandOptionInfo,
 } from '../utils/commandUtils';
-import { ResponseGroup, ArgumentMapping } from '../types/responseManager';
+import { ResponseGroup, ArgumentMapping, usesKeywords, activeKeywords } from '../types/responseManager';
 import {
   ARG_MAPPING_PANEL_ID,
   COMMAND_CONFIG_PANEL_ID,
@@ -85,7 +85,7 @@ function isPendingGroup(context: PanelContext): boolean {
  */
 function getPatternVariables(group: ResponseGroup): string[] {
   const vars = new Set<string>();
-  group.keywords?.forEach(k => k.variables.forEach(v => vars.add(v)));
+  activeKeywords(group).forEach(k => k.variables.forEach(v => vars.add(v)));
   return [...vars].sort();
 }
 
@@ -131,7 +131,9 @@ function buildArgMappingContainer(
     );
   } else {
     container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent('**Pattern Variables:** *None defined* (add variables like `{hour}` to your keywords)')
+      new TextDisplayBuilder().setContent(usesKeywords(group)
+        ? '**Pattern Variables:** *None defined* (add variables like `{hour}` to your keywords)'
+        : '**Pattern Variables:** *None* (the Any Message match mode has no keywords, so use static values)')
     );
   }
 

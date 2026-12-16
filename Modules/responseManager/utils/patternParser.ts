@@ -5,7 +5,7 @@
  * and matching messages against patterns.
  */
 
-import { KeywordPattern, MatchMode, ResponseGroup, PatternMatchResult } from '../types/responseManager';
+import { ANY_MESSAGE_KEYWORD, KeywordPattern, MatchMode, ResponseGroup, PatternMatchResult } from '../types/responseManager';
 
 /**
  * Extract variable names from a pattern string
@@ -161,8 +161,17 @@ export function matchGroup(
     return { matched: false };
   }
 
+  if (group.matchMode === 'any') {
+    return {
+      matched: true,
+      group,
+      variables: {},
+      pattern: { pattern: ANY_MESSAGE_KEYWORD, variables: [] },
+    };
+  }
+
   // Try each keyword pattern
-  for (const pattern of group.keywords) {
+  for (const pattern of group.keywords || []) {
     const variables = matchPattern(pattern, message, group.matchMode);
     if (variables !== null) {
       return {

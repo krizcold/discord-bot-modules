@@ -24,6 +24,7 @@ export const BTN = {
 
   // Editor panel
   TOGGLE: 'toggle',
+  TOGGLE_ONCE: 'toggle_once',
   EDIT_NAME: 'edit_name',
   EDIT_KEYWORDS: 'edit_keywords',
   EDIT_CHANNELS: 'edit_channels',

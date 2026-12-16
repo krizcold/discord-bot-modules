@@ -2,7 +2,7 @@
  * Response Manager Storage Utilities
  */
 
-import { loadModuleData, saveModuleData } from '@internal/utils/dataManager';
+import { deleteModuleData, listGuildDataFiles, loadModuleData, saveModuleData } from '@internal/utils/dataManager';
 import { getModuleSetting } from '@internal/utils/settings/settingsStorage';
 import {
   ResponseGroup,
@@ -10,8 +10,9 @@ import {
   createDefaultStorage,
 } from '../types/responseManager';
 import { DEFAULT_MAX_GROUPS } from '../panels/constants';
+import { answeredPrefix, describeError } from './answered';
 
-const MODULE_NAME = 'response-manager';
+export const MODULE_NAME = 'response-manager';
 const STORAGE_FILE = 'groups.json';
 
 /**
@@ -86,6 +87,8 @@ export function createGroup(guildId: string, group: Partial<ResponseGroup>): Res
     argumentMapping: group.argumentMapping,
     groupCooldown: group.groupCooldown || { charges: 0, reloadSeconds: 1 },
     keywordCooldown: group.keywordCooldown || { charges: 0, reloadSeconds: 0 },
+    trackHistory: group.trackHistory,
+    oncePerMember: group.oncePerMember === true,
   };
 
   storage.groups.push(newGroup);
@@ -128,7 +131,21 @@ export function deleteGroup(guildId: string, groupId: string): boolean {
 
   storage.groups.splice(index, 1);
   saveGroups(guildId, storage);
+  deleteAnswered(guildId, groupId);
   return true;
+}
+
+function deleteAnswered(guildId: string, groupId: string): void {
+  const prefix = answeredPrefix(groupId);
+  try {
+    const files = listGuildDataFiles(guildId, MODULE_NAME).filter(name => name.startsWith(prefix));
+    const kept = files.filter(name => !deleteModuleData(name, guildId, MODULE_NAME)).length;
+    if (kept > 0) {
+      console.warn(`[ResponseManager] ${kept} of ${files.length} records of who a deleted group answered were not deleted`);
+    }
+  } catch (error) {
+    console.warn(`[ResponseManager] The record of who a deleted group answered was not deleted: ${describeError(error)}`);
+  }
 }
 
 /**

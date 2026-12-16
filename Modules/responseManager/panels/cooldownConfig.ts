@@ -35,7 +35,7 @@ import {
   updatePanelState,
   getEditingGroupId,
 } from '../utils/pageState';
-import { ResponseGroup, CooldownConfig } from '../types/responseManager';
+import { ResponseGroup, CooldownConfig, usesKeywords, activeKeywords } from '../types/responseManager';
 import {
   COOLDOWN_PANEL_ID,
   BTN,
@@ -136,7 +136,7 @@ function buildCooldownContainer(
   group: ResponseGroup | Partial<ResponseGroup>
 ): ContainerBuilder {
   const container = createContainer(V2Colors.info);
-  const hasMultipleKeywords = (group.keywords?.length || 0) > 1;
+  const hasMultipleKeywords = activeKeywords(group).length > 1;
 
   // Title
   container.addTextDisplayComponents(
@@ -170,7 +170,7 @@ function buildCooldownContainer(
   const keywordDisabled = keywordCooldown.charges === 0 && keywordCooldown.reloadSeconds === 0;
   const keywordStatusText = hasMultipleKeywords
     ? (keywordDisabled ? '`Disabled`' : formatCooldown(keywordCooldown))
-    : '`Requires >1 keyword`';
+    : usesKeywords(group) ? '`Requires >1 keyword`' : '`Not used with Any Message`';
 
   container.addSectionComponents(
     new SectionBuilder()

@@ -5,128 +5,18 @@
  */
 
 import { Client, Message, CommandInteraction, PermissionsBitField } from 'discord.js';
-import { getEnabledGroups, updateSequenceIndex } from '../../utils/storage';
-import { findMatchingGroup } from '../../utils/patternParser';
+import { loadModuleData, updateModuleData } from '@internal/utils/dataManager';
+import { getEnabledGroups, updateSequenceIndex, MODULE_NAME } from '../../utils/storage';
 import { canTrigger, recordTrigger } from '../../utils/cooldownManager';
 import { createCommandProxy } from '../../utils/interactionProxy';
 import { recordResponse } from '../../utils/historyManager';
-import {
-  usesHistoryVariables,
-  usesReplyVariables,
-  resolveHistoryForReply,
-  canSatisfyVariables,
-  injectVariables,
-  VariableContext,
-} from '../../utils/responseVariables';
-import { ResponseGroup, ResponseItem, PatternMatchResult, ResponseHistoryEntry } from '../../types/responseManager';
+import { resolveHistoryForReply, canSatisfyVariables, injectVariables } from '../../utils/responseVariables';
+import { AnsweredFile, AnsweredStore, answeredFileName, emptyAnswered } from '../../utils/answered';
+import { makeRespond } from '../../utils/responders';
+import { makeMessageHandler } from '../../utils/messageFlow';
+import { ResponseGroup, PatternMatchResult } from '../../types/responseManager';
 import getLocalCommands from '@internal/utils/getLocalCommands';
 import { getConfigProperty } from '@internal/utils/configManager';
-
-/**
- * Get the next response based on selection mode
- */
-function getNextResponse(group: ResponseGroup): { response: ResponseItem; newIndex?: number } | null {
-  if (!group.responses || group.responses.length === 0) {
-    return null;
-  }
-
-  if (group.selectionMode === 'random') {
-    const idx = Math.floor(Math.random() * group.responses.length);
-    return { response: group.responses[idx] };
-  }
-
-  // Sequential mode
-  const currentIdx = group.lastSequenceIndex ?? -1;
-  const nextIdx = (currentIdx + 1) % group.responses.length;
-  return {
-    response: group.responses[nextIdx],
-    newIndex: nextIdx,
-  };
-}
-
-/**
- * Handle react response type
- * Responses are stored as validated identifiers (emoji ID or unicode).
- * Returns displayValue for history (shows emoji properly).
- */
-async function handleReact(client: Client, message: Message, group: ResponseGroup): Promise<string | null> {
-  const result = getNextResponse(group);
-  if (!result) return null;
-
-  try {
-    // Identifier is already validated and stored correctly
-    // - Custom emoji: numeric ID (e.g., "123456789")
-    // - Unicode emoji: the character itself (e.g., "🎉")
-    await message.react(result.response.value);
-
-    if (result.newIndex !== undefined) {
-      updateSequenceIndex(message.guildId!, group.id, result.newIndex);
-    }
-
-    // Return displayValue for history (e.g., "<:emoji:123>" or "🎉")
-    return result.response.displayValue ?? null;
-  } catch (error) {
-    console.error(`[ResponseManager] Failed to react with ${result.response.value}:`, error);
-    return null;
-  }
-}
-
-/**
- * Handle reply response type
- */
-async function handleReply(
-  message: Message,
-  group: ResponseGroup,
-  variableContext: VariableContext
-): Promise<string | null> {
-  const result = getNextResponse(group);
-  if (!result) return null;
-
-  try {
-    // Inject variables into response
-    const responseText = injectVariables(result.response.value, variableContext);
-    await message.reply(responseText);
-
-    if (result.newIndex !== undefined) {
-      updateSequenceIndex(message.guildId!, group.id, result.newIndex);
-    }
-
-    return responseText;
-  } catch (error) {
-    console.error(`[ResponseManager] Failed to reply:`, error);
-    return null;
-  }
-}
-
-/**
- * Handle respond response type (send without replying)
- */
-async function handleRespond(
-  message: Message,
-  group: ResponseGroup,
-  variableContext: VariableContext
-): Promise<string | null> {
-  const result = getNextResponse(group);
-  if (!result) return null;
-
-  try {
-    // Inject variables into response
-    const responseText = injectVariables(result.response.value, variableContext);
-
-    if ('send' in message.channel) {
-      await message.channel.send(responseText);
-    }
-
-    if (result.newIndex !== undefined) {
-      updateSequenceIndex(message.guildId!, group.id, result.newIndex);
-    }
-
-    return responseText;
-  } catch (error) {
-    console.error(`[ResponseManager] Failed to respond:`, error);
-    return null;
-  }
-}
 
 /**
  * Handle command response type
@@ -139,16 +29,18 @@ async function handleRespond(
  * - devOnly: Only developers can trigger
  * - permissionsRequired: User must have required permissions
  * - botPermissions: Bot must have required permissions
+ *
+ * Returns true when the command callback ran without throwing.
  */
 async function handleCommand(
   client: Client,
   message: Message,
   group: ResponseGroup,
   matchResult: PatternMatchResult
-): Promise<void> {
+): Promise<boolean> {
   if (!group.commandName) {
     console.warn(`[ResponseManager] Group ${group.name} has command type but no command name`);
-    return;
+    return false;
   }
 
   // Find the command callback
@@ -157,12 +49,12 @@ async function handleCommand(
 
   if (!commandObject) {
     console.warn(`[ResponseManager] Command not found: /${group.commandName}`);
-    return;
+    return false;
   }
 
   if (!commandObject.callback) {
     console.warn(`[ResponseManager] Command has no callback: /${group.commandName}`);
-    return;
+    return false;
   }
 
   // Check developer-only condition
@@ -173,7 +65,7 @@ async function handleCommand(
 
     if (!isDevUser) {
       // Silently ignore - user doesn't have dev access
-      return;
+      return false;
     }
   }
 
@@ -183,7 +75,7 @@ async function handleCommand(
       const permKey = permission as keyof typeof PermissionsBitField.Flags;
       if (!message.member.permissions.has(PermissionsBitField.Flags[permKey])) {
         // Silently ignore - user doesn't have required permissions
-        return;
+        return false;
       }
     }
   }
@@ -196,7 +88,7 @@ async function handleCommand(
         const permKey = permission as keyof typeof PermissionsBitField.Flags;
         if (!bot.permissions.has(PermissionsBitField.Flags[permKey])) {
           // Silently ignore - bot doesn't have required permissions
-          return;
+          return false;
         }
       }
     }
@@ -212,12 +104,13 @@ async function handleCommand(
 
   if (!proxy) {
     console.error(`[ResponseManager] Failed to create command proxy for /${group.commandName}`);
-    return;
+    return false;
   }
 
   try {
     // Execute the command callback with the proxy as if it were a CommandInteraction
     await commandObject.callback(client, proxy as unknown as CommandInteraction);
+    return true;
   } catch (error) {
     console.error(`[ResponseManager] Error executing command /${group.commandName}:`, error);
 
@@ -231,123 +124,46 @@ async function handleCommand(
     } catch {
       // Ignore reply errors
     }
+    return false;
   }
 }
 
-/**
- * Check if a group's responses can be satisfied given message context
- * Returns false if responses use history variables but message isn't a valid reply
- */
-function canSatisfyGroupResponses(
-  group: ResponseGroup,
-  message: Message,
-  historyEntry: ResponseHistoryEntry | null
-): boolean {
-  // Only check for reply/respond types (they use text templates)
-  if (group.responseType !== 'reply' && group.responseType !== 'respond') {
-    return true;
-  }
+const answeredStore: AnsweredStore = {
+  read: (guildId, groupId, channelId) =>
+    loadModuleData<unknown>(answeredFileName(groupId, channelId), guildId, MODULE_NAME, emptyAnswered()),
+  update: (guildId, groupId, channelId, fn) => {
+    const result = updateModuleData<unknown>(
+      answeredFileName(groupId, channelId),
+      guildId,
+      MODULE_NAME,
+      emptyAnswered(),
+      stored => fn(stored) as AnsweredFile
+    );
+    return result.outcome === 'saved' ? { outcome: 'saved' } : result;
+  },
+};
 
-  // Check if any response can be satisfied
-  for (const response of group.responses) {
-    if (canSatisfyVariables(response.value, message, historyEntry)) {
-      return true;
-    }
-  }
-
-  // No responses can be satisfied
-  return group.responses.length === 0;
-}
+const handleMessage = makeMessageHandler({
+  getEnabledGroups,
+  resolveHistory: resolveHistoryForReply,
+  canSatisfy: canSatisfyVariables,
+  canTrigger,
+  recordTrigger,
+  answered: answeredStore,
+  respond: makeRespond({
+    inject: injectVariables,
+    setSequenceIndex: updateSequenceIndex,
+    runCommand: handleCommand,
+    pickIndex: count => Math.floor(Math.random() * count),
+    log: line => console.error(line),
+  }),
+  recordHistory: recordResponse,
+  log: line => console.warn(line),
+});
 
 /**
  * Main message handler
  */
 export default async function handler(client: Client, message: Message): Promise<void> {
-  // Ignore bots
-  if (message.author.bot) return;
-
-  // Only handle guild messages
-  if (!message.guildId) return;
-
-  // Get enabled groups for this guild
-  const groups = getEnabledGroups(message.guildId);
-  if (groups.length === 0) return;
-
-  // Pre-resolve history entry if message is a reply (used for variable injection)
-  const historyEntry = resolveHistoryForReply(message, message.guildId);
-
-  // Find matching group that can satisfy variable requirements
-  let matchResult: PatternMatchResult = { matched: false };
-
-  for (const group of groups) {
-    if (!group.enabled) continue;
-
-    // Check if group's responses can be satisfied
-    if (!canSatisfyGroupResponses(group, message, historyEntry)) {
-      continue; // Skip groups that require history but don't have it
-    }
-
-    const result = findMatchingGroup([group], message.content, message.channelId);
-    if (result.matched) {
-      matchResult = result;
-      break;
-    }
-  }
-
-  if (!matchResult.matched || !matchResult.group || !matchResult.pattern) return;
-
-  const group = matchResult.group;
-  const keywordPattern = matchResult.pattern.pattern;
-
-  // Check cooldown
-  if (!canTrigger(message.guildId, group, keywordPattern)) {
-    return; // On cooldown, silently ignore
-  }
-
-  // Record the trigger for cooldown tracking
-  recordTrigger(message.guildId, group, keywordPattern);
-
-  // Create variable context for injection
-  const variableContext: VariableContext = {
-    message,
-    guildId: message.guildId,
-    historyEntry,
-  };
-
-  // Handle based on response type and collect response for history
-  let responseValue: string | null = null;
-
-  switch (group.responseType) {
-    case 'react':
-      responseValue = await handleReact(client, message, group);
-      break;
-
-    case 'reply':
-      responseValue = await handleReply(message, group, variableContext);
-      break;
-
-    case 'respond':
-      responseValue = await handleRespond(message, group, variableContext);
-      break;
-
-    case 'command':
-      await handleCommand(client, message, group, matchResult);
-      responseValue = group.commandName || null;
-      break;
-  }
-
-  // Record in history if enabled (default: true)
-  const shouldTrackHistory = group.trackHistory !== false;
-  if (shouldTrackHistory && responseValue) {
-    recordResponse(message.guildId, {
-      channelId: message.channelId,
-      messageId: message.id,
-      userId: message.author.id,
-      groupId: group.id,
-      groupName: group.name,
-      keyword: keywordPattern,
-      responseType: group.responseType,
-      response: responseValue,
-    });
-  }
+  await handleMessage(client, message);
 }

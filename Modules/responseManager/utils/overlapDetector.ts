@@ -4,7 +4,7 @@
  * Detects when keywords from different groups might conflict.
  */
 
-import { ResponseGroup, OverlapInfo, KeywordPattern } from '../types/responseManager';
+import { ResponseGroup, OverlapInfo, KeywordPattern, activeKeywords } from '../types/responseManager';
 import { hasVariables } from './patternParser';
 
 /**
@@ -71,8 +71,8 @@ export function detectOverlaps(groups: ResponseGroup[]): OverlapInfo[] {
       if (!groupB.enabled) continue;
 
       // Check all keyword combinations
-      for (const keywordA of groupA.keywords) {
-        for (const keywordB of groupB.keywords) {
+      for (const keywordA of activeKeywords(groupA)) {
+        for (const keywordB of activeKeywords(groupB)) {
           if (patternsConflict(keywordA, keywordB)) {
             // Create a normalized key to prevent duplicate reports
             const overlapKey = [groupA.name, groupB.name].sort().join('|') + ':' + normalizeKeyword(keywordA);
@@ -108,7 +108,7 @@ export function wouldCauseOverlap(
     if (group.id === targetGroupId) continue;
     if (!group.enabled) continue;
 
-    for (const keyword of group.keywords) {
+    for (const keyword of activeKeywords(group)) {
       if (patternsConflict(newKeyword, keyword)) {
         overlaps.push({
           keyword: newKeyword.pattern,

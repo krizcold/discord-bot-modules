@@ -1,0 +1,28 @@
+{
+  "name": "booster-role",
+  "version": "1.0.0",
+  "displayName": "Booster Role",
+  "description": "Gives a role to members who have boosted the server for a set number of months",
+  "author": "kriz_cold",
+  "category": "moderation",
+  "requiredIntents": ["Guilds", "GuildMembers"],
+  "requiredPermissions": ["ManageRoles"],
+  "dependencies": {
+    "required": {},
+    "optional": {}
+  },
+  "dataSchema": {
+    "files": [
+      {
+        "id": "given.json",
+        "name": "Roles given",
+        "description": "The members the role was given to, with the start of the boost it was for and the role",
+        "required": false,
+        "scope": "guild",
+        "template": { "given": {} }
+      }
+    ]
+  },
+  "enabled": true,
+  "exports": {}
+}

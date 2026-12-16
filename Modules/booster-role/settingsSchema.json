@@ -1,0 +1,47 @@
+{
+  "id": "booster-role-settings",
+  "version": "1.0.0",
+  "name": "Booster Role",
+  "description": "Give a role to members who have boosted the server for a set number of months",
+  "scope": "guild",
+  "sections": [
+    {
+      "id": "booster-role",
+      "name": "Booster Role",
+      "description": "Which role long-time boosters get, and after how many months",
+      "order": 1
+    }
+  ],
+  "settings": {
+    "enabled": {
+      "type": "boolean",
+      "default": false,
+      "label": "Give the Role to Boosters",
+      "description": "The bot checks when it starts, once a day and when a member's boost changes. Each member gets the role once per boost, and keeps it when the boost ends",
+      "section": "booster-role",
+      "order": 1
+    },
+    "roleId": {
+      "type": "role",
+      "default": "",
+      "label": "Role to Give",
+      "description": "Must be below the bot's highest role and not managed by Discord or another bot",
+      "section": "booster-role",
+      "order": 2
+    },
+    "months": {
+      "type": "number",
+      "default": 3,
+      "label": "Months of Boosting",
+      "description": "Calendar months from the start of the member's present boost; 0 gives the role as soon as the boost starts. A change counts from the next check",
+      "section": "booster-role",
+      "order": 3,
+      "validation": {
+        "integer": true,
+        "min": 0,
+        "max": 60,
+        "absoluteMin": 0
+      }
+    }
+  }
+}

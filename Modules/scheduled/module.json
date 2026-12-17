@@ -6,7 +6,7 @@
   "author": "kriz_cold",
   "category": "misc",
   "requiredIntents": ["Guilds", "GuildMessages"],
-  "requiredPermissions": ["SendMessages", "ManageMessages"],
+  "requiredPermissions": ["SendMessages", "ManageMessages", "PinMessages"],
   "dependencies": {
     "required": {},
     "optional": {

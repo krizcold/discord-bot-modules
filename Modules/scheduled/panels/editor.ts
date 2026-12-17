@@ -50,7 +50,7 @@ import {
 } from '../utils/pageState';
 import { ScheduledGroup } from '../types/scheduled';
 import { previewNextMessage, isGroupComplete, getCompletionProgress } from '../manager/selection';
-import { scheduleGroup, cancelGroup, calculateNextSend, verifyAndUnpinMessage } from '../manager/scheduler';
+import { scheduleGroup, cancelGroup, calculateNextSend, verifyAndUnpinMessage, botLacksPinPermission } from '../manager/scheduler';
 import {
   EDITOR_PANEL_ID,
   LIST_PANEL_ID,
@@ -176,6 +176,20 @@ function buildEditorContainer(
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(`**Channel**: ${channelDisplay}`)
   );
+
+  const pinWarned = !!group.autoPin && botLacksPinPermission(context.client, guildId, group.channelId);
+  if (pinWarned) {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(`${STATUS_ICONS.WARNING} I need the Pin Messages permission in <#${group.channelId}> to pin.`)
+    );
+  }
+  const trackedPinChannelId = group.lastPinnedMessageId ? (group.lastPinnedChannelId || group.channelId) : undefined;
+  if (trackedPinChannelId && !(pinWarned && trackedPinChannelId === group.channelId)
+    && botLacksPinPermission(context.client, guildId, trackedPinChannelId)) {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(`${STATUS_ICONS.WARNING} I need the Pin Messages permission in <#${trackedPinChannelId}> to unpin the last pinned message.`)
+    );
+  }
 
   // Channel selector
   const channelSelect = new ChannelSelectMenuBuilder()
@@ -373,8 +387,8 @@ const editorPanel: PanelOptions = {
         // If turning OFF auto-pin and there's a pinned message, unpin it
         const unpinChannelId = group.lastPinnedChannelId || group.channelId;
         if (group.autoPin && group.lastPinnedMessageId && unpinChannelId) {
-          await verifyAndUnpinMessage(context.client, unpinChannelId, group.lastPinnedMessageId);
-          clearLastPinnedMessage(guildId, group.id!);
+          const result = await verifyAndUnpinMessage(context.client, unpinChannelId, group.lastPinnedMessageId, group.name);
+          if (result !== 'failed') clearLastPinnedMessage(guildId, group.id!);
         }
         toggleAutoPin(guildId, group.id!);
       }
@@ -391,7 +405,7 @@ const editorPanel: PanelOptions = {
         // Unpin the last pinned message before deleting
         const unpinChannelId = group.lastPinnedChannelId || group.channelId;
         if (group.lastPinnedMessageId && unpinChannelId) {
-          await verifyAndUnpinMessage(context.client, unpinChannelId, group.lastPinnedMessageId);
+          await verifyAndUnpinMessage(context.client, unpinChannelId, group.lastPinnedMessageId, group.name);
         }
         cancelGroup(group.id);
         deleteGroup(guildId, group.id);
@@ -505,8 +519,8 @@ const editorPanel: PanelOptions = {
         // If channel is changing and there's a pinned message, unpin it from the old channel
         if (isChannelChanging && group.autoPin && group.lastPinnedMessageId) {
           const unpinChannelId = group.lastPinnedChannelId || oldChannelId;
-          await verifyAndUnpinMessage(context.client, unpinChannelId, group.lastPinnedMessageId);
-          clearLastPinnedMessage(guildId, group.id);
+          const result = await verifyAndUnpinMessage(context.client, unpinChannelId, group.lastPinnedMessageId, group.name);
+          if (result !== 'failed') clearLastPinnedMessage(guildId, group.id);
         }
 
         updateGroup(guildId, group.id, { channelId: newChannelId });

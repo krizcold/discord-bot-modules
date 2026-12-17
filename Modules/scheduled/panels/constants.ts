@@ -113,6 +113,7 @@ export const STATUS_ICONS = {
   PAUSED: '⌛',
   COMPLETE: '✅',
   PIN: '📌',
+  WARNING: '⚠️',
   NEXT: '→',
   SENT: '✓',
   NEVER: '·',

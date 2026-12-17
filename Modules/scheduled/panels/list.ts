@@ -31,7 +31,7 @@ import { getAllGroups, getUserTimezone } from '../utils/storage';
 import { getPanelState, updatePanelState, setEditingGroupId, setPendingGroup } from '../utils/pageState';
 import { ScheduledGroup } from '../types/scheduled';
 import { isGroupComplete, getCompletionProgress } from '../manager/selection';
-import { calculateNextSend } from '../manager/scheduler';
+import { calculateNextSend, botLacksPinPermission } from '../manager/scheduler';
 import {
   LIST_PANEL_ID,
   GROUPS_PER_PAGE,
@@ -42,7 +42,7 @@ import {
 /**
  * Get status icon and info line
  */
-function getStatusLine(group: ScheduledGroup): string {
+function getStatusLine(group: ScheduledGroup, pinRefused: boolean): string {
   const parts: string[] = [];
 
   if (!group.enabled) {
@@ -60,7 +60,7 @@ function getStatusLine(group: ScheduledGroup): string {
   }
 
   if (group.autoPin) {
-    parts.push(STATUS_ICONS.PIN);
+    parts.push(pinRefused ? `${STATUS_ICONS.PIN}${STATUS_ICONS.WARNING}` : STATUS_ICONS.PIN);
   }
 
   return parts.join(' • ');
@@ -69,7 +69,7 @@ function getStatusLine(group: ScheduledGroup): string {
 /**
  * Format group summary for list display
  */
-function formatGroupSummary(group: ScheduledGroup): { line1: string; line2: string } {
+function formatGroupSummary(group: ScheduledGroup, pinRefused: boolean): { line1: string; line2: string } {
   const msgCount = group.messages.length;
   const selectionMode = group.selectionMode === 'random'
     ? `Random ${group.randomOldestPercent}%`
@@ -82,7 +82,7 @@ function formatGroupSummary(group: ScheduledGroup): { line1: string; line2: stri
   }
 
   const line1 = `**${group.name}** (${msgCount})${progressStr} • ${selectionMode}`;
-  const line2 = getStatusLine(group);
+  const line2 = getStatusLine(group, pinRefused);
 
   return { line1, line2 };
 }
@@ -121,7 +121,8 @@ function buildListContainer(
 
     // Show groups as sections with Edit button (ONE section per group)
     for (const group of pageGroups) {
-      const { line1, line2 } = formatGroupSummary(group);
+      const pinRefused = group.autoPin && botLacksPinPermission(context.client, group.guildId, group.channelId);
+      const { line1, line2 } = formatGroupSummary(group, pinRefused);
 
       container.addSectionComponents(
         new SectionBuilder()

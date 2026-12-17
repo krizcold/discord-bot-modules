@@ -14,6 +14,7 @@ import {
   TextDisplayBuilder,
   MediaGalleryBuilder,
   MediaGalleryItemBuilder,
+  Message,
 } from 'discord.js';
 import { getModuleSetting } from '@internal/utils/settings/settingsStorage';
 import type { SettingValue } from '@bot/types/settingsTypes';
@@ -146,44 +147,83 @@ export function cancelReminder(reminderId: string): void {
 
 // ================== PIN MANAGEMENT ==================
 
+export function botLacksPinPermission(client: Client, guildId: string, channelId: string | undefined): boolean {
+  if (!channelId) return false;
+  const guild = client.guilds.cache.get(guildId);
+  const channel = guild?.channels.cache.get(channelId);
+  const me = guild?.members.me;
+  if (!channel || !me) return false;
+  const perms = channel.permissionsFor(me);
+  if (!perms) return false;
+  return !perms.has(PermissionFlagsBits.PinMessages);
+}
+
+function discordErrorCode(error: unknown): unknown {
+  return (error as { code?: unknown } | null)?.code;
+}
+
+function isMissingPermission(error: unknown): boolean {
+  return discordErrorCode(error) === 50013;
+}
+
+const UNKNOWN_CHANNEL = 10003;
+const UNKNOWN_MESSAGE = 10008;
+
+export type UnpinResult = 'unpinned' | 'cleared' | 'failed';
+
+function logPinRefused(action: 'pin' | 'unpin', channelId: string, groupName?: string): void {
+  const group = groupName ? ` for group "${groupName}"` : '';
+  console.error(`[Scheduled] Could not ${action} in channel ${channelId}${group}: the bot needs the Pin Messages permission there`);
+}
+
 /**
- * Verify a message exists and is pinned, then unpin it
- * Returns true if successfully unpinned, false otherwise
+ * Verify a message exists and is pinned, then unpin it.
+ * 'cleared' means nothing of it is left pinned (channel or message gone, or not pinned);
+ * 'failed' means it may still be pinned, so its id must stay tracked.
  */
 export async function verifyAndUnpinMessage(
   client: Client,
   channelId: string,
-  messageId: string
-): Promise<boolean> {
+  messageId: string,
+  groupName?: string
+): Promise<UnpinResult> {
   try {
-    const channel = await client.channels.fetch(channelId) as TextChannel | null;
+    let channel: TextChannel | null;
+    try {
+      channel = await client.channels.fetch(channelId) as TextChannel | null;
+    } catch (error) {
+      if (discordErrorCode(error) !== UNKNOWN_CHANNEL) throw error;
+      channel = null;
+    }
     if (!channel || !channel.isTextBased()) {
       console.log(`[Scheduled] Cannot unpin: Channel ${channelId} not found or not text-based`);
-      return false;
+      return 'cleared';
     }
 
-    // Try to fetch the message
     let message;
     try {
       message = await channel.messages.fetch(messageId);
-    } catch {
+    } catch (error) {
+      if (discordErrorCode(error) !== UNKNOWN_MESSAGE) throw error;
       console.log(`[Scheduled] Cannot unpin: Message ${messageId} not found in channel ${channelId}`);
-      return false;
+      return 'cleared';
     }
 
-    // Check if the message is actually pinned
     if (!message.pinned) {
       console.log(`[Scheduled] Message ${messageId} exists but is not pinned, skipping unpin`);
-      return false;
+      return 'cleared';
     }
 
-    // Unpin the message
     await message.unpin();
     console.log(`[Scheduled] Successfully unpinned message ${messageId}`);
-    return true;
+    return 'unpinned';
   } catch (error) {
-    console.error(`[Scheduled] Error verifying/unpinning message ${messageId}:`, error);
-    return false;
+    if (isMissingPermission(error)) {
+      logPinRefused('unpin', channelId, groupName);
+    } else {
+      console.error(`[Scheduled] Error verifying/unpinning message ${messageId}:`, error);
+    }
+    return 'failed';
   }
 }
 
@@ -220,22 +260,27 @@ async function handleAutoPin(
   client: Client,
   channel: TextChannel,
   group: ScheduledGroup,
-  newMessageId: string
+  newMessage: Message
 ): Promise<void> {
-  try {
-    // Unpin previous if exists - use stored channel ID (may differ from current channel)
-    if (group.lastPinnedMessageId) {
-      const unpinChannelId = group.lastPinnedChannelId || group.channelId;
-      await verifyAndUnpinMessage(client, unpinChannelId, group.lastPinnedMessageId);
+  if (group.lastPinnedMessageId) {
+    const unpinChannelId = group.lastPinnedChannelId || group.channelId;
+    const result = await verifyAndUnpinMessage(client, unpinChannelId, group.lastPinnedMessageId, group.name);
+    if (result === 'failed') {
+      console.error(`[Scheduled] Skipped pinning message ${newMessage.id}: the previous pinned message ${group.lastPinnedMessageId} could not be unpinned and stays tracked`);
+      return;
     }
+  }
 
-    // Pin new message
-    const newMessage = await channel.messages.fetch(newMessageId);
+  try {
     await newMessage.pin();
-    updateLastPinnedMessage(group.guildId, group.id, newMessageId, channel.id);
-    console.log(`[Scheduled] Pinned new message ${newMessageId} in channel ${channel.id}`);
+    updateLastPinnedMessage(group.guildId, group.id, newMessage.id, channel.id);
+    console.log(`[Scheduled] Pinned new message ${newMessage.id} in channel ${channel.id}`);
   } catch (error) {
-    console.error('[Scheduled] Failed to handle auto-pin:', error);
+    if (isMissingPermission(error)) {
+      logPinRefused('pin', channel.id, group.name);
+    } else {
+      console.error('[Scheduled] Failed to handle auto-pin:', error);
+    }
   }
 }
 
@@ -407,7 +452,7 @@ async function sendScheduledMessage(client: Client, group: ScheduledGroup): Prom
 
     // Handle auto-pin
     if (group.autoPin) {
-      await handleAutoPin(client, channel, group, sentMessage.id);
+      await handleAutoPin(client, channel, group, sentMessage);
     }
 
     // Mark message as sent
@@ -462,7 +507,7 @@ export async function sendNow(client: Client, group: ScheduledGroup, skipNext: b
 
     // Handle auto-pin
     if (group.autoPin) {
-      await handleAutoPin(client, channel, group, sentMessage.id);
+      await handleAutoPin(client, channel, group, sentMessage);
     }
 
     // Mark message as sent

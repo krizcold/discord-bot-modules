@@ -49,6 +49,11 @@ const LOCK_FORMAT_OPTIONS = [
   { value: 'links', label: 'Links', emoji: '\uD83D\uDD17' },
 ];
 
+export const UNFEATURED_ACTIONS = [
+  { value: 'delete', label: 'Delete message', emoji: '🗑️', description: 'The featured message is removed entirely' },
+  { value: 'edit', label: 'Edit to show removed', emoji: '✏️', description: 'The featured message is edited to say it was unfeatured' },
+] as const;
+
 // In-memory pending board state per user
 const pendingBoards = new Map<string, PendingBoard>();
 
@@ -510,24 +515,19 @@ function buildAdvancedSubPanel(context: PanelContext, pending: PendingBoard): Pa
   container.addTextDisplayComponents(new TextDisplayBuilder().setContent('**When Unfeatured**'));
 
   const unfeaturedAction = pending.unfeaturedAction ?? 'delete';
-  const actionSelect = new StringSelectMenuBuilder()
-    .setCustomId(`panel_${HOF_PANEL_ID}_dropdown_unfeatured_action`)
-    .setPlaceholder('Select action...')
-    .addOptions(
-      new StringSelectMenuOptionBuilder()
-        .setLabel('Delete message')
-        .setDescription('Remove the featured message entirely')
-        .setValue('delete')
-        .setDefault(unfeaturedAction === 'delete'),
-      new StringSelectMenuOptionBuilder()
-        .setLabel('Edit to show removed')
-        .setDescription('Edit message to indicate it was unfeatured')
-        .setValue('edit')
-        .setDefault(unfeaturedAction === 'edit')
-    );
+  const chosenAction = UNFEATURED_ACTIONS.find(a => a.value === unfeaturedAction) ?? UNFEATURED_ACTIONS[0];
   container.addActionRowComponents(
-    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(actionSelect)
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      ...UNFEATURED_ACTIONS.map(action =>
+        new ButtonBuilder()
+          .setCustomId(`panel_${HOF_PANEL_ID}_btn_unfeatured_${action.value}`)
+          .setLabel(action.label)
+          .setEmoji(action.emoji)
+          .setStyle(action.value === chosenAction.value ? ButtonStyle.Success : ButtonStyle.Secondary)
+      )
+    )
   );
+  container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${chosenAction.description}`));
 
   container.addSeparatorComponents(new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small));
 
@@ -788,6 +788,13 @@ export async function handleBoardCreateButton(
     return buildAdvancedSubPanel(context, pending);
   }
 
+  const action = UNFEATURED_ACTIONS.find(a => buttonId === `unfeatured_${a.value}`);
+  if (action) {
+    pending.unfeaturedAction = action.value;
+    setPendingBoard(guildId, userId, pending);
+    return buildAdvancedSubPanel(context, pending);
+  }
+
   // Lock format toggles
   if (buttonId.startsWith('format_')) {
     const format = buttonId.slice(7);
@@ -1034,12 +1041,6 @@ export async function handleBoardCreateDropdown(
 
     setPendingBoard(guildId, userId, pending);
     return buildOptionsSubPanel(context, pending);
-  }
-
-  if (dropdownId === 'unfeatured_action' && values.length > 0) {
-    pending.unfeaturedAction = values[0] as 'delete' | 'edit';
-    setPendingBoard(guildId, userId, pending);
-    return buildAdvancedSubPanel(context, pending);
   }
 
   if (dropdownId === 'add_excluded' && values.length > 0) {

@@ -4,7 +4,6 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  StringSelectMenuBuilder,
   GatewayIntentBits,
   ContainerBuilder,
   TextDisplayBuilder,
@@ -37,6 +36,23 @@ import {
 import { storePanelState, getPanelState } from '../utils/panelState';
 
 const PANEL_ID = 'timestamp_main';
+
+export const TIME_CHOICES: ReadonlyArray<{ value: TimeFormatOption; label: string; example: string }> = [
+  { value: 'none', label: 'None', example: 'no time shown' },
+  { value: 'short', label: 'Short', example: '16:20' },
+  { value: 'long', label: 'Long', example: '16:20:30' },
+];
+
+export const DATE_CHOICES: ReadonlyArray<{ value: DateFormatOption; label: string; example: string }> = [
+  { value: 'none', label: 'None', example: 'no date shown' },
+  { value: 'short', label: 'Short', example: '20/04/2021' },
+  { value: 'long', label: 'Long', example: '20 April 2021' },
+  { value: 'full', label: 'Full', example: 'Tuesday, 20 April 2021' },
+];
+
+function statusEmoji(status: ReturnType<typeof getTimeOptionStatus>, icon: string): string {
+  return status === 'invalid' ? '⚠️' : status === 'combo' ? '🔗' : icon;
+}
 
 /**
  * Get session state from context or initialize defaults
@@ -190,51 +206,6 @@ function buildMainContainer(context: PanelContext, state: TimestampSessionState,
 }
 
 /**
- * Build time format dropdown options with status emojis
- */
-function buildTimeFormatOptions(state: TimestampSessionState) {
-  const options: Array<{ label: string; value: TimeFormatOption; description: string; default: boolean }> = [
-    { label: 'None', value: 'none', description: 'No time display', default: state.timeFormat === 'none' },
-    { label: 'Short', value: 'short', description: '16:20', default: state.timeFormat === 'short' },
-    { label: 'Long', value: 'long', description: '16:20:30', default: state.timeFormat === 'long' },
-  ];
-
-  return options.map(opt => {
-    const status = getTimeOptionStatus(opt.value, state.dateFormat);
-    const emoji = status === 'invalid' ? '⚠️' : status === 'combo' ? '🔗' : '🕐';
-    return {
-      label: `${emoji} Time: ${opt.label}`,
-      value: opt.value,
-      description: opt.description,
-      default: opt.default,
-    };
-  });
-}
-
-/**
- * Build date format dropdown options with status emojis
- */
-function buildDateFormatOptions(state: TimestampSessionState) {
-  const options: Array<{ label: string; value: DateFormatOption; description: string; default: boolean }> = [
-    { label: 'None', value: 'none', description: 'No date display', default: state.dateFormat === 'none' },
-    { label: 'Short', value: 'short', description: '20/04/2021', default: state.dateFormat === 'short' },
-    { label: 'Long', value: 'long', description: '20 April 2021', default: state.dateFormat === 'long' },
-    { label: 'Full', value: 'full', description: 'Tuesday, 20 April 2021', default: state.dateFormat === 'full' },
-  ];
-
-  return options.map(opt => {
-    const status = getDateOptionStatus(opt.value, state.timeFormat);
-    const emoji = status === 'invalid' ? '⚠️' : status === 'combo' ? '🔗' : '📅';
-    return {
-      label: `${emoji} Date: ${opt.label}`,
-      value: opt.value,
-      description: opt.description,
-      default: opt.default,
-    };
-  });
-}
-
-/**
  * Add components to the container based on state
  */
 function addComponentsToContainer(container: ContainerBuilder, state: TimestampSessionState, context: PanelContext): void {
@@ -268,29 +239,45 @@ function addComponentsToContainer(container: ContainerBuilder, state: TimestampS
     )
   );
 
-  // Only show format dropdowns if not in relative mode
+  // Only show format rows if not in relative mode
   if (!state.relative) {
-    // Format current selection for placeholder
-    const timeLabels: Record<TimeFormatOption, string> = { none: 'None', short: 'Short', long: 'Long' };
-    const dateLabels: Record<DateFormatOption, string> = { none: 'None', short: 'Short', long: 'Long', full: 'Full' };
-
-    // Time format dropdown
-    const timeDropdown = new StringSelectMenuBuilder()
-      .setCustomId(`panel_${PANEL_ID}_dropdown_time_format`)
-      .setPlaceholder(`🕐 Time: ${timeLabels[state.timeFormat]}`)
-      .addOptions(buildTimeFormatOptions(state));
+    const time = TIME_CHOICES.find(c => c.value === state.timeFormat) ?? TIME_CHOICES[0];
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(`**🕐 Time format** · ${time.label} (${time.example})`)
+    );
     container.addActionRowComponents(
-      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(timeDropdown)
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        ...TIME_CHOICES.map(choice =>
+          new ButtonBuilder()
+            .setCustomId(`panel_${PANEL_ID}_btn_time_${choice.value}`)
+            .setLabel(choice.label)
+            .setEmoji(statusEmoji(getTimeOptionStatus(choice.value, state.dateFormat), '🕐'))
+            .setStyle(choice.value === state.timeFormat ? ButtonStyle.Success : ButtonStyle.Secondary)
+        )
+      )
     );
 
-    // Date format dropdown
-    const dateDropdown = new StringSelectMenuBuilder()
-      .setCustomId(`panel_${PANEL_ID}_dropdown_date_format`)
-      .setPlaceholder(`📅 Date: ${dateLabels[state.dateFormat]}`)
-      .addOptions(buildDateFormatOptions(state));
-    container.addActionRowComponents(
-      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(dateDropdown)
+    const date = DATE_CHOICES.find(c => c.value === state.dateFormat) ?? DATE_CHOICES[0];
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(`**📅 Date format** · ${date.label} (${date.example})`)
     );
+    container.addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        ...DATE_CHOICES.map(choice =>
+          new ButtonBuilder()
+            .setCustomId(`panel_${PANEL_ID}_btn_date_${choice.value}`)
+            .setLabel(choice.label)
+            .setEmoji(statusEmoji(getDateOptionStatus(choice.value, state.timeFormat), '📅'))
+            .setStyle(choice.value === state.dateFormat ? ButtonStyle.Success : ButtonStyle.Secondary)
+        )
+      )
+    );
+
+    if (!getFormatFromOptions(state.timeFormat, state.dateFormat, state.relative)) {
+      container.addTextDisplayComponents(
+        new TextDisplayBuilder().setContent('-# ⚠️ Print Result is off: Discord has no timestamp for this time and date pair. Choose another one.')
+      );
+    }
   }
 
   // Print Result + Cancel buttons
@@ -354,21 +341,6 @@ const mainPanel: PanelOptions = {
     return buildMainPanelResponse(context, state);
   },
 
-  handleDropdown: async (context: PanelContext, values: string[], dropdownId?: string): Promise<PanelResponse> => {
-    const state = getSessionState(context);
-
-    if (dropdownId === 'time_format') {
-      state.timeFormat = values[0] as TimeFormatOption;
-    } else if (dropdownId === 'date_format') {
-      state.dateFormat = values[0] as DateFormatOption;
-    }
-
-    context.data = { ...context.data, state };
-    storePanelState(context.userId, state);
-
-    return buildMainPanelResponse(context, state);
-  },
-
   handleButton: async (context: PanelContext, buttonId: string): Promise<PanelResponse> => {
     const state = getSessionState(context);
 
@@ -376,6 +348,16 @@ const mainPanel: PanelOptions = {
       context.data = { ...context.data, fromMainPanel: true };
       const setupPanel = await import('./setup');
       return setupPanel.default.callback(context);
+    }
+
+    const time = TIME_CHOICES.find(c => buttonId === `time_${c.value}`);
+    const date = DATE_CHOICES.find(c => buttonId === `date_${c.value}`);
+    if (time || date) {
+      if (time) state.timeFormat = time.value;
+      if (date) state.dateFormat = date.value;
+      context.data = { ...context.data, state };
+      storePanelState(context.userId, state);
+      return buildMainPanelResponse(context, state);
     }
 
     if (buttonId === 'relative') {

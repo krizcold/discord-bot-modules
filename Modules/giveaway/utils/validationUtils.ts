@@ -4,7 +4,7 @@
  * for giveaway creation and management.
  */
 
-import { PendingGiveawayData, StoredPendingGiveaway } from '../types';
+import { PendingGiveawayData } from '../types';
 
 /**
  * Validation errors that can occur during giveaway creation
@@ -86,29 +86,6 @@ export function validateGiveawayData(data: PendingGiveawayData): ValidationError
 }
 
 /**
- * Validate and parse duration string
- * @returns Duration in milliseconds, or null if invalid
- */
-export function validateDuration(durationStr: string): number | null {
-  // This function delegates to the existing parser,
-  // but could be expanded with additional validation
-  const parseDuration = require('../manager/giveawayManager').parseDuration;
-  const durationMs = parseDuration(durationStr);
-
-  if (durationMs === null || durationMs <= 0) {
-    return null;
-  }
-
-  // Optional: Add max duration limit
-  const MAX_DURATION = 30 * 24 * 60 * 60 * 1000; // 30 days
-  if (durationMs > MAX_DURATION) {
-    return null;
-  }
-
-  return durationMs;
-}
-
-/**
  * Validate trivia attempts input
  */
 export function validateTriviaAttempts(attemptsStr: string): number | null {
@@ -160,28 +137,4 @@ export function buildValidationErrorMessage(errors: ValidationError[]): string {
 
   return 'Please fix the following issues:\n' +
     errors.map(e => `• ${e.message}`).join('\n');
-}
-
-/**
- * Check if a pending giveaway has all required fields to be started.
- * This is the single source of truth for giveaway readiness validation.
- */
-export function isGiveawayReady(g: StoredPendingGiveaway | PendingGiveawayData | null): boolean {
-  if (!g) return false;
-
-  // Check that prizes array has at least one non-empty prize
-  const hasPrize = g.prizes && g.prizes.length > 0 && g.prizes[0] && g.prizes[0].trim() !== '';
-
-  return !!(
-    g.title &&
-    g.title !== 'Untitled Giveaway' &&
-    hasPrize &&
-    g.durationMs &&
-    g.durationMs > 0 &&
-    g.winnerCount &&
-    g.winnerCount > 0 &&
-    // Mode-specific requirements
-    (g.entryMode !== 'trivia' || (g.triviaQuestion && g.triviaAnswer)) &&
-    (g.entryMode !== 'reaction' || g.reactionDisplayEmoji)
-  );
 }

@@ -28,6 +28,14 @@
         "required": false,
         "scope": "guild",
         "template": {}
+      },
+      {
+        "id": "pending-giveaways.json",
+        "name": "Giveaway drafts",
+        "description": "The giveaways that are not started yet, with what a refused form held",
+        "required": false,
+        "scope": "guild",
+        "template": []
       }
     ]
   },

@@ -17,16 +17,12 @@ import {
   SectionBuilder,
 } from 'discord.js';
 import { PanelContext, PanelResponse } from '@bot/types/panelTypes';
-import { StoredPendingGiveaway } from '../types';
+import { FormField, StoredPendingGiveaway } from '../types';
 import { createV2Response, V2Colors } from '@internal/utils/panel/v2';
-import { isValidEmojiFormat } from '@internal/utils/emojiHandler';
+import { isValidEmojiFormat, simplifyEmojisForPlainText } from '@internal/utils/emojiHandler';
+import { formatDurationDisplay, formatTriviaAttempts } from '../utils/displayFormatters';
 import {
-  getModeDisplay,
-  getPrizeDisplay,
-  formatDurationDisplay,
-  formatTriviaAttempts,
-} from '../utils/displayFormatters';
-import {
+  buildPrimaryButton,
   buildSecondaryButton,
   buildSuccessButton,
   buildBackButton,
@@ -49,93 +45,56 @@ import {
   MODAL_REACTION,
   MODAL_TRIVIA_QA,
   MODAL_TRIVIA_ATTEMPTS,
-  STATUS_EMOJI,
+  MODAL_SETUP,
   PRIZE_PANEL_PREFIX,
 } from '../constants';
+import { isReadyToStart, isRefused, prizeMissing, qaMissing, refusedTyped, setPrizeCount, statusText, titleMissing } from '../form/status';
+import { ENTRY_MODE_OPTIONS, PANEL_TEXT } from '../form/texts';
+
+export { isReadyToStart } from '../form/status';
+
+const VALUE_LENGTH = 20;
 
 /**
- * Entry mode options for dropdown
- */
-const ENTRY_MODE_OPTIONS = [
-  { value: 'button', label: 'Button', emoji: '\uD83D\uDD18', description: 'Click a button to enter' },
-  { value: 'reaction', label: 'Reaction', emoji: '\uD83D\uDE00', description: 'React to enter' },
-  { value: 'trivia', label: 'Trivia', emoji: '\u2753', description: 'Answer a question to enter (random winner)' },
-  { value: 'competition', label: 'Competition', emoji: '\uD83C\uDFC6', description: 'First correct answers win (ordered prizes)' },
-];
-
-/**
- * Check if giveaway has all required fields
- * For multi-winner giveaways, all prizes must be configured (exact match)
- */
-export function isReadyToStart(pending: StoredPendingGiveaway): boolean {
-  if (!pending.title || pending.title === 'Untitled Giveaway') return false;
-  if (!pending.durationMs || pending.durationMs <= 0) return false;
-  if (!pending.winnerCount || pending.winnerCount <= 0) return false;
-
-  // Prize validation: multi-prize for 2+ winners, single prize for 1 winner
-  const winnerCount = pending.winnerCount || 1;
-  if (winnerCount > 1) {
-    // Multi-prize: must have exactly winnerCount prizes configured
-    const configuredPrizes = pending.prizes?.filter(p => p && p.trim()).length || 0;
-    if (configuredPrizes !== winnerCount) return false;
-  } else {
-    // Single winner: check prizes array
-    const singlePrize = pending.prizes?.[0];
-    if (!singlePrize || singlePrize.trim() === '') return false;
-  }
-
-  if (pending.entryMode === 'trivia' || pending.entryMode === 'competition') {
-    if (!pending.triviaQuestion || !pending.triviaAnswer) return false;
-  }
-  if (pending.entryMode === 'reaction') {
-    if (!isValidEmojiFormat(pending.reactionDisplayEmoji)) return false;
-  }
-
-  return true;
-}
-
-/**
- * Build the create panel response with V2 components
+ * Build the create panel response with V2 components.
+ * A notice (a post that failed, a second Start) is written under the status line.
  */
 export function buildCreatePanelResponse(
   context: PanelContext,
-  pending: StoredPendingGiveaway
+  pending: StoredPendingGiveaway,
+  notice?: string
 ): PanelResponse {
   const pendingId = pending.id;
   const isReady = isReadyToStart(pending);
   const winnerCount = pending.winnerCount || 1;
 
-  // Build V2 container
   const container = new ContainerBuilder()
     .setAccentColor(isReady ? V2Colors.success : V2Colors.warning);
 
-  // Title
   container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent('## Create New Giveaway')
-  );
-
-  // Status line
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(
-      isReady
-        ? `${STATUS_EMOJI.pending} Ready to start`
-        : `${STATUS_EMOJI.draft} Draft - missing required fields`
-    )
+    new TextDisplayBuilder().setContent(`## Create New Giveaway\n${statusText(pending, notice)}`)
   );
 
   container.addSeparatorComponents(
     new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small)
   );
 
-  // Helper to create a section with label and value button
-  // Shows warning emoji if field is missing/invalid
+  // A refused field shows what was typed on its button; the prize and the Q&A stay hidden
+  const shown = (field: FormField, present: string): string => {
+    const typed = refusedTyped(pending, field);
+    if (typed === undefined) return present;
+    const plain = simplifyEmojisForPlainText(typed.replace(/\s+/g, ' ').trim());
+    return plain === '' ? '(empty)' : plain;
+  };
+
+  // A section with the label at the left and the present value on the button; a warning sign when missing or refused
   const createFieldSection = (
     label: string,
     value: string,
     customId: string,
     options?: { maxLength?: number; warning?: boolean }
   ) => {
-    const maxLength = options?.maxLength ?? 20;
+    const maxLength = options?.maxLength ?? VALUE_LENGTH;
     const warning = options?.warning ?? false;
     const displayValue = value.length > maxLength ? value.substring(0, maxLength - 2) + '..' : value;
     const labelText = warning ? `**${label}** ⚠️` : `**${label}**`;
@@ -151,41 +110,37 @@ export function buildCreatePanelResponse(
       );
   };
 
-  // Title section - warn if untitled
-  const titleMissing = !pending.title || pending.title === 'Untitled Giveaway';
   container.addSectionComponents(
-    createFieldSection('📝 Title', pending.title || 'Untitled', buildEditButtonId(pendingId, MODAL_TITLE), { warning: titleMissing })
+    createFieldSection('📝 Title', shown('title', pending.title || 'Untitled'), buildEditButtonId(pendingId, MODAL_TITLE), { warning: titleMissing(pending) || isRefused(pending, 'title') })
   );
 
-  // Prize section - warn if not set
-  const prizeCustomId = winnerCount > 1
-    ? buildCreateButtonId(pendingId, PRIZE_PANEL_PREFIX)
-    : buildEditButtonId(pendingId, MODAL_PRIZE);
-  const hasPrize = winnerCount > 1
-    ? (pending.prizes?.filter(p => p && p.trim()).length || 0) === winnerCount
-    : !!pending.prizes?.[0];
-  const prizeLabel = winnerCount > 1
-    ? `${pending.prizes?.filter(p => p && p.trim()).length || 0}/${winnerCount} set`
-    : (pending.prizes?.[0] ? '✓ Set' : 'Not set');
+  const setCount = setPrizeCount(pending);
+  const prizeLabel = `${setCount}/${winnerCount} set`;
   container.addSectionComponents(
-    createFieldSection('🎁 Prize', prizeLabel, prizeCustomId, { warning: !hasPrize })
+    createFieldSection('🎁 Prize', prizeLabel, buildEditButtonId(pendingId, MODAL_PRIZE), { warning: prizeMissing(pending) || isRefused(pending, 'prize') })
   );
 
-  // Duration section
   container.addSectionComponents(
-    createFieldSection('⏱️ Duration', formatDurationDisplay(pending.durationMs) || 'Not set', buildEditButtonId(pendingId, MODAL_DURATION))
+    createFieldSection('⏱️ Duration', shown('duration', formatDurationDisplay(pending.durationMs) || 'Not set'), buildEditButtonId(pendingId, MODAL_DURATION), { warning: isRefused(pending, 'duration') })
   );
 
-  // Winners section
   container.addSectionComponents(
-    createFieldSection('🏆 Winners', String(winnerCount), buildEditButtonId(pendingId, MODAL_WINNERS))
+    createFieldSection('🏆 Winners', shown('winners', String(winnerCount)), buildEditButtonId(pendingId, MODAL_WINNERS), { warning: isRefused(pending, 'winners') })
   );
 
-  container.addSeparatorComponents(
-    new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small)
-  );
+  // The Prize List row stands where the separator would: the panel has 36 components of its own at most
+  if (winnerCount > 1 || setCount > winnerCount) {
+    container.addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        buildSecondaryButton({ customId: buildCreateButtonId(pendingId, PRIZE_PANEL_PREFIX), label: PANEL_TEXT.prizeList, emoji: PANEL_TEXT.prizeListIcon })
+      )
+    );
+  } else {
+    container.addSeparatorComponents(
+      new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small)
+    );
+  }
 
-  // Mode selection dropdown (keep as dropdown for easy selection)
   const modeDropdown = buildDropdown(
     `${CREATE_MODE_DROPDOWN_PREFIX}_${pendingId}`,
     'Select entry mode...',
@@ -198,11 +153,12 @@ export function buildCreatePanelResponse(
     new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(modeDropdown)
   );
 
-  // Mode-specific sections
   if (pending.entryMode === 'reaction') {
     const hasValidEmoji = isValidEmojiFormat(pending.reactionDisplayEmoji);
-    const emojiLabel = hasValidEmoji ? '**😀 Emoji**' : '**😀 Emoji** ⚠️';
+    const emojiRefused = isRefused(pending, 'emoji');
+    const emojiLabel = hasValidEmoji && !emojiRefused ? '**😀 Emoji**' : '**😀 Emoji** ⚠️';
     const buttonEmoji = hasValidEmoji ? pending.reactionDisplayEmoji! : '❓';
+    const typed = shown('emoji', hasValidEmoji ? 'Change' : 'Not set');
 
     const emojiSection = new SectionBuilder()
       .addTextDisplayComponents(
@@ -211,18 +167,18 @@ export function buildCreatePanelResponse(
       .setButtonAccessory(
         new ButtonBuilder()
           .setCustomId(buildEditButtonId(pendingId, MODAL_REACTION))
-          .setLabel(hasValidEmoji ? 'Change' : 'Not set')
-          .setEmoji(buttonEmoji)
+          .setLabel(typed.length > VALUE_LENGTH ? typed.substring(0, VALUE_LENGTH - 2) + '..' : typed)
+          .setEmoji(emojiRefused ? '❓' : buttonEmoji)
           .setStyle(ButtonStyle.Secondary)
       );
     container.addSectionComponents(emojiSection);
   } else if (pending.entryMode === 'trivia' || pending.entryMode === 'competition') {
-    const hasQA = pending.triviaQuestion && pending.triviaAnswer;
+    const hasQA = !qaMissing(pending);
     container.addSectionComponents(
-      createFieldSection('❓ Q&A', hasQA ? '✓ Set' : 'Not set', buildEditButtonId(pendingId, MODAL_TRIVIA_QA), { warning: !hasQA })
+      createFieldSection('❓ Q&A', hasQA ? '✓ Set' : 'Not set', buildEditButtonId(pendingId, MODAL_TRIVIA_QA), { warning: !hasQA || isRefused(pending, 'qa', 'question', 'answer') })
     );
     container.addSectionComponents(
-      createFieldSection('🔢 Attempts', formatTriviaAttempts(pending.maxTriviaAttempts), buildEditButtonId(pendingId, MODAL_TRIVIA_ATTEMPTS))
+      createFieldSection('🔢 Attempts', shown('attempts', formatTriviaAttempts(pending.maxTriviaAttempts)), buildEditButtonId(pendingId, MODAL_TRIVIA_ATTEMPTS), { warning: isRefused(pending, 'attempts') })
     );
 
     if (pending.entryMode === 'competition') {
@@ -237,33 +193,30 @@ export function buildCreatePanelResponse(
     new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small)
   );
 
-  // Footer info
   const createdDate = new Date(pending.createdAt);
   const formattedDate = createdDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(`-# Created: ${formattedDate} • ID: ${pendingId.substring(0, 8)}`)
   );
 
-  // Row 4: Action buttons
-  // "Ready" marks giveaway as ready to start later
-  // "Start" button actually starts the giveaway in the current channel
-  const actionButtons: ButtonBuilder[] = [
-    buildBackButton(buildCreateButtonId(pendingId, CREATE_BTN_BACK)),
-    buildDeleteButton(buildCreateButtonId(pendingId, CREATE_BTN_DELETE)),
-  ];
-
-  if (isReady) {
-    // Show both Ready and Start buttons
-    actionButtons.push(
+  // Set Up opens one form for every field: first and blue while the draft is not ready, grey beside Save and Start once it is
+  const setUpId = buildEditButtonId(pendingId, MODAL_SETUP);
+  const back = buildBackButton(buildCreateButtonId(pendingId, CREATE_BTN_BACK));
+  const remove = buildDeleteButton(buildCreateButtonId(pendingId, CREATE_BTN_DELETE));
+  const actionButtons: ButtonBuilder[] = isReady
+    ? [
+      back,
+      remove,
+      buildSecondaryButton({ customId: setUpId, label: PANEL_TEXT.editAll, emoji: PANEL_TEXT.setUpIcon }),
       buildSecondaryButton({ customId: buildCreateButtonId(pendingId, CREATE_BTN_READY), label: 'Save', emoji: '💾' }),
       buildSuccessButton({ customId: buildCreateButtonId(pendingId, CREATE_BTN_START), label: 'Start', emoji: '🏳' }),
-    );
-  } else {
-    // Show disabled Not Ready button
-    actionButtons.push(
+    ]
+    : [
+      buildPrimaryButton({ customId: setUpId, label: PANEL_TEXT.setUp, emoji: PANEL_TEXT.setUpIcon }),
+      back,
+      remove,
       buildSecondaryButton({ customId: buildCreateButtonId(pendingId, CREATE_BTN_READY), label: 'Not Ready', emoji: '❌', disabled: true }),
-    );
-  }
+    ];
 
   container.addActionRowComponents(
     new ActionRowBuilder<ButtonBuilder>().addComponents(...actionButtons)

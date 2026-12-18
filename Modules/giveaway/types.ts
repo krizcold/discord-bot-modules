@@ -25,6 +25,15 @@ export interface StoredPendingGiveaway extends PendingGiveawayData {
   prizes?: string[];
   /** For competition mode: show live leaderboard as winners are determined (default: true) */
   liveLeaderboard?: boolean;
+  /** Each field a form refused, with what was typed (shown again when the form opens) and why. */
+  refused?: Partial<Record<FormField, RefusedField>>;
+}
+
+export type FormField = 'title' | 'duration' | 'winners' | 'mode' | 'prize' | 'question' | 'answer' | 'attempts' | 'emoji' | 'settings' | 'qa';
+
+export interface RefusedField {
+  typed: string;
+  reason: string;
 }
 
 // Giveaway status for display

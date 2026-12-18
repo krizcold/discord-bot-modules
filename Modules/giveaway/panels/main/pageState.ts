@@ -3,7 +3,6 @@
  * Stores current page per user per guild for persistent panel state
  */
 
-// TTL-based cleanup to prevent memory leaks
 const PAGE_STATE_TTL = 30 * 60 * 1000; // 30 minutes
 
 interface PageStateEntry {
@@ -13,25 +12,27 @@ interface PageStateEntry {
 
 const userPageState = new Map<string, PageStateEntry>();
 
-// Periodic cleanup of stale page state entries
-setInterval(() => {
-  const now = Date.now();
+// Stale entries go when a page is set, so the module starts no timer of its own
+function dropStale(now: number): void {
   for (const [key, value] of userPageState.entries()) {
     if (now - value.timestamp > PAGE_STATE_TTL) {
       userPageState.delete(key);
     }
   }
-}, PAGE_STATE_TTL);
+}
 
 function getPageStateKey(userId: string, guildId: string): string {
   return `${guildId}:${userId}`;
 }
 
 export function setPageState(userId: string, guildId: string, page: number): void {
-  userPageState.set(getPageStateKey(userId, guildId), { page, timestamp: Date.now() });
+  const now = Date.now();
+  dropStale(now);
+  userPageState.set(getPageStateKey(userId, guildId), { page, timestamp: now });
 }
 
 export function getPageState(userId: string, guildId: string): number {
   const state = userPageState.get(getPageStateKey(userId, guildId));
-  return state?.page ?? 0;
+  if (!state || Date.now() - state.timestamp > PAGE_STATE_TTL) return 0;
+  return state.page;
 }

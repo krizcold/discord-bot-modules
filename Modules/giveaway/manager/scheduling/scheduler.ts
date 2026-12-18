@@ -8,6 +8,7 @@ import { activeTimers, giveawaysCache } from '../cache';
 import { processEndedGiveaway } from './ending';
 import { registerGiveawayReactionTracking } from '../reactionTracking';
 import { createLogger } from '@internal/utils/logger';
+import { LIMIT } from '../../form/texts';
 
 const logger = createLogger('Giveaway');
 
@@ -23,7 +24,7 @@ export function scheduleGiveawayEnd(client: Client, giveaway: Giveaway): void {
 
   const timeRemaining = giveaway.endTime - Date.now();
   const guildId = giveaway.guildId;
-  const MAX_TIMEOUT = 2147483647; // ~24.8 days - setTimeout max value
+  const MAX_TIMEOUT = LIMIT.maxDurationMs;
 
   if (timeRemaining <= 0) {
     logger.info(`Giveaway ${giveaway.id} end time passed, processing immediately`);
@@ -35,12 +36,11 @@ export function scheduleGiveawayEnd(client: Client, giveaway: Giveaway): void {
       clearTimeout(activeTimers.get(giveaway.id));
     }
     const timer = setTimeout(() => {
-      // Re-check the giveaway after 24 days (it will reschedule if still pending)
+      activeTimers.delete(giveaway.id);
       const updatedGiveaway = getGiveaway(giveaway.id, guildId);
       if (updatedGiveaway && !updatedGiveaway.ended && !updatedGiveaway.cancelled) {
         scheduleGiveawayEnd(client, updatedGiveaway);
       }
-      activeTimers.delete(giveaway.id);
     }, MAX_TIMEOUT);
     activeTimers.set(giveaway.id, timer);
   } else {

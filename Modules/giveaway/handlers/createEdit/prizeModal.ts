@@ -13,6 +13,7 @@ import {
   MessageFlags,
 } from 'discord.js';
 import { buildGwModalId } from '../../constants';
+import { setOnePrize } from '../../form/apply';
 import { getPendingGiveaway, updatePendingGiveaway } from '../../state';
 import { buildPrizeManagerResponse } from '../../panels/prizeManager';
 import { PanelContext } from '@bot/types/panelTypes';
@@ -74,18 +75,7 @@ export async function handlePrizeModalSubmit(
     if (prize) {
       // Resolve emoji shortcodes in prize text
       prize = resolveEmojisInText(prize, client, interaction.guild);
-
-      // Initialize prizes array if needed, preserving existing values
-      const prizes = [...(pending.prizes || [])];
-
-      // Ensure array is large enough
-      while (prizes.length <= prizeIndex) {
-        prizes.push('');
-      }
-
-      prizes[prizeIndex] = prize;
-
-      updatePendingGiveaway(guildId, pendingId, { prizes });
+      updatePendingGiveaway(guildId, pendingId, setOnePrize(pending, prizeIndex, prize));
     }
 
     // Get updated pending and build Prize Manager response

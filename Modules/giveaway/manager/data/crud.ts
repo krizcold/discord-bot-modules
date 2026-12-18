@@ -5,6 +5,12 @@ import { createLogger } from '@internal/utils/logger';
 
 const logger = createLogger('Giveaway');
 
+/** Where the giveaways are read and written; the tests put a store in memory here. */
+export const giveawayStore = {
+  load: (guildId: string): Giveaway[] => loadModuleData<Giveaway[]>('giveaways.json', guildId, 'giveaway', []),
+  save: (guildId: string, giveaways: Giveaway[]): boolean => saveModuleData('giveaways.json', guildId, 'giveaway', giveaways),
+};
+
 /**
  * Load giveaways from data manager (guild-specific)
  */
@@ -13,7 +19,7 @@ function loadGiveaways(guildId: string, forceReload = false): Giveaway[] {
     return giveawaysCache.get(guildId) || [];
   }
 
-  const giveaways: Giveaway[] = loadModuleData('giveaways.json', guildId, 'giveaway', []);
+  const giveaways: Giveaway[] = giveawayStore.load(guildId);
 
   giveawaysCache.set(guildId, giveaways);
   cacheLoaded.add(guildId);
@@ -24,9 +30,9 @@ function loadGiveaways(guildId: string, forceReload = false): Giveaway[] {
 /**
  * Save giveaways to data manager (guild-specific)
  */
-function saveGiveaways(guildId: string): void {
+function saveGiveaways(guildId: string): boolean {
   const giveaways = giveawaysCache.get(guildId) || [];
-  saveModuleData('giveaways.json', guildId, 'giveaway', giveaways);
+  return giveawayStore.save(guildId, giveaways);
 }
 
 export function addGiveaway(giveawayData: Giveaway, guildId: string): Giveaway | null {
@@ -42,7 +48,11 @@ export function addGiveaway(giveawayData: Giveaway, guildId: string): Giveaway |
 
   giveaways.push(giveawayData);
   giveawaysCache.set(guildId, giveaways);
-  saveGiveaways(guildId);
+  if (!saveGiveaways(guildId)) {
+    giveawaysCache.set(guildId, giveaways.filter(g => g !== giveawayData));
+    logger.warn(`Giveaway ${giveawayData.id} was not saved: the data layer refused the write`);
+    return null;
+  }
 
   logger.info(`Added new giveaway: ${giveawayData.id} (${giveawayData.title})`);
   return giveawayData;

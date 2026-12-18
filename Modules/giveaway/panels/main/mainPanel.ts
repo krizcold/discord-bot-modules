@@ -308,9 +308,8 @@ const giveawayMainPanel: PanelOptions = {
     // Handle gw_edit_ buttons (Web-UI only - Discord uses separate button handler)
     // These bypass the panel system in Discord to avoid deferUpdate issues with modals
     if (buttonId.startsWith('gw_edit_')) {
-      const { parseEditButtonId, MODAL_TITLE, MODAL_PRIZE, MODAL_DURATION, MODAL_WINNERS, MODAL_REACTION, MODAL_TRIVIA_QA, MODAL_TRIVIA_ATTEMPTS } = await import('../../constants');
-      const { createTitleModal, createPrizeModal, createDurationModal, createWinnersModal, createReactionModal, createTriviaQAModal, createTriviaAttemptsModal, showModal } = await import('../../utils/modalFactory');
-      const { formatDurationDisplay } = await import('../../utils/displayFormatters');
+      const { parseEditButtonId } = await import('../../constants');
+      const { openForm } = await import('../../form/open');
 
       const parsed = parseEditButtonId(buttonId);
       if (!parsed) {
@@ -324,33 +323,13 @@ const giveawayMainPanel: PanelOptions = {
         return buildErrorResponse('Giveaway not found. It may have been deleted.');
       }
 
-      // Show the appropriate modal based on type
-      switch (modalType) {
-        case MODAL_TITLE:
-          await showModal(context.interaction, createTitleModal(pendingId, pending.title));
-          break;
-        case MODAL_PRIZE:
-          await showModal(context.interaction, createPrizeModal(pendingId, pending.prizes?.[0]));
-          break;
-        case MODAL_DURATION:
-          await showModal(context.interaction, createDurationModal(pendingId, formatDurationDisplay(pending.durationMs)));
-          break;
-        case MODAL_WINNERS:
-          await showModal(context.interaction, createWinnersModal(pendingId, pending.winnerCount));
-          break;
-        case MODAL_REACTION:
-          await showModal(context.interaction, createReactionModal(pendingId, pending.reactionEmojiInput || pending.reactionDisplayEmoji));
-          break;
-        case MODAL_TRIVIA_QA:
-          await showModal(context.interaction, createTriviaQAModal(pendingId, pending.triviaQuestion, pending.triviaAnswer));
-          break;
-        case MODAL_TRIVIA_ATTEMPTS:
-          await showModal(context.interaction, createTriviaAttemptsModal(pendingId, pending.maxTriviaAttempts));
-          break;
-        default:
-          logger.error('Unknown modal type:', modalType);
-          return buildErrorResponse('Unknown action.');
+      const modal = openForm(pending, modalType, context.accessMethod === 'web_ui');
+      if (!modal) {
+        logger.error('Unknown modal type:', modalType);
+        return buildErrorResponse('Unknown action.');
       }
+      const interaction = context.interaction as { showModal?: (modal: unknown) => Promise<unknown> } | null;
+      if (interaction?.showModal) await interaction.showModal(modal);
 
       // Return null to indicate modal was shown (captured by Web-UI adapter)
       return null as any;

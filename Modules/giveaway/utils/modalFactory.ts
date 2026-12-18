@@ -9,7 +9,8 @@ import {
   TextInputStyle,
   ActionRowBuilder,
 } from 'discord.js';
-import { buildGwModalId, MODAL_TITLE, MODAL_PRIZE, MODAL_DURATION, MODAL_WINNERS, MODAL_REACTION, MODAL_TRIVIA_QA, MODAL_TRIVIA_ATTEMPTS } from '../constants';
+import { buildGwModalId, MODAL_TITLE, MODAL_DURATION, MODAL_WINNERS, MODAL_REACTION, MODAL_TRIVIA_ATTEMPTS } from '../constants';
+import { LIMIT } from '../form/texts';
 import { createLogger } from '@internal/utils/logger';
 
 const logger = createLogger('Giveaway');
@@ -65,7 +66,9 @@ export function createModal(config: ModalConfig): ModalBuilder {
       .setStyle(input.style === 'paragraph' ? TextInputStyle.Paragraph : TextInputStyle.Short);
 
     if (input.placeholder) textInput.setPlaceholder(input.placeholder);
-    if (input.value !== undefined) textInput.setValue(input.value);
+    // Discord refuses a pop-up whose value is longer than its field
+    const value = input.value !== undefined && input.maxLength !== undefined ? input.value.slice(0, input.maxLength) : input.value;
+    if (value) textInput.setValue(value);
     if (input.required !== undefined) textInput.setRequired(input.required);
     if (input.minLength !== undefined) textInput.setMinLength(input.minLength);
     if (input.maxLength !== undefined) textInput.setMaxLength(input.maxLength);
@@ -114,25 +117,6 @@ export function createTitleModal(pendingId: string, currentTitle?: string): Moda
 }
 
 /**
- * Create prize edit modal
- */
-export function createPrizeModal(pendingId: string, currentPrize?: string): ModalBuilder {
-  return createSingleInputModal(
-    buildGwModalId(pendingId, MODAL_PRIZE),
-    'Set Prize (Confidential)',
-    {
-      customId: 'prize',
-      label: 'Prize (will be hidden until claimed)',
-      style: 'paragraph',
-      placeholder: 'Enter the prize (e.g., game key, gift card code)...',
-      value: currentPrize || '',
-      required: true,
-      maxLength: 1000,
-    }
-  );
-}
-
-/**
  * Create duration edit modal
  */
 export function createDurationModal(pendingId: string, currentDuration?: string): ModalBuilder {
@@ -141,11 +125,11 @@ export function createDurationModal(pendingId: string, currentDuration?: string)
     'Set Duration',
     {
       customId: 'duration',
-      label: 'Duration (e.g., 1h, 30m, 1d, 2h30m)',
-      placeholder: '1h, 30m, 1d, 2h30m...',
+      label: 'Duration (e.g. 1h 30m, 1.5h, 2 days)',
+      placeholder: '1h 30m, 1.5h, 2 days, or 90 for minutes',
       value: currentDuration || '',
       required: true,
-      maxLength: 20,
+      maxLength: LIMIT.duration,
     }
   );
 }
@@ -153,7 +137,7 @@ export function createDurationModal(pendingId: string, currentDuration?: string)
 /**
  * Create winner count modal
  */
-export function createWinnersModal(pendingId: string, currentCount?: number): ModalBuilder {
+export function createWinnersModal(pendingId: string, currentCount?: string): ModalBuilder {
   return createSingleInputModal(
     buildGwModalId(pendingId, MODAL_WINNERS),
     'Set Winner Count',
@@ -161,7 +145,7 @@ export function createWinnersModal(pendingId: string, currentCount?: number): Mo
       customId: 'winners',
       label: 'Number of Winners (1-100)',
       placeholder: '1',
-      value: String(currentCount || 1),
+      value: currentCount || '1',
       required: true,
       maxLength: 3,
     }
@@ -187,44 +171,9 @@ export function createReactionModal(pendingId: string, currentEmoji?: string): M
 }
 
 /**
- * Create trivia Q&A modal
- */
-export function createTriviaQAModal(
-  pendingId: string,
-  currentQuestion?: string,
-  currentAnswer?: string
-): ModalBuilder {
-  return createModal({
-    customId: buildGwModalId(pendingId, MODAL_TRIVIA_QA),
-    title: 'Set Trivia Question & Answer',
-    inputs: [
-      {
-        customId: 'question',
-        label: 'Trivia Question',
-        style: 'paragraph',
-        placeholder: 'What is the capital of France?',
-        value: currentQuestion || '',
-        required: true,
-        maxLength: 500,
-      },
-      {
-        customId: 'answer',
-        label: 'Correct Answer (case-insensitive)',
-        placeholder: 'Paris',
-        value: currentAnswer || '',
-        required: true,
-        maxLength: 100,
-      },
-    ],
-  });
-}
-
-/**
  * Create max trivia attempts modal
  */
-export function createTriviaAttemptsModal(pendingId: string, currentAttempts?: number): ModalBuilder {
-  const value = currentAttempts && currentAttempts > 0 ? String(currentAttempts) : '';
-
+export function createTriviaAttemptsModal(pendingId: string, value: string): ModalBuilder {
   return createSingleInputModal(
     buildGwModalId(pendingId, MODAL_TRIVIA_ATTEMPTS),
     'Set Max Trivia Attempts',
@@ -234,7 +183,7 @@ export function createTriviaAttemptsModal(pendingId: string, currentAttempts?: n
       placeholder: '3',
       value,
       required: false,
-      maxLength: 3,
+      maxLength: LIMIT.attempts,
     }
   );
 }

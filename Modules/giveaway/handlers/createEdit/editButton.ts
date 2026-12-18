@@ -4,27 +4,9 @@
  */
 
 import { ButtonInteraction, Client, MessageFlags } from 'discord.js';
-import {
-  parseEditButtonId,
-  MODAL_TITLE,
-  MODAL_PRIZE,
-  MODAL_DURATION,
-  MODAL_WINNERS,
-  MODAL_REACTION,
-  MODAL_TRIVIA_QA,
-  MODAL_TRIVIA_ATTEMPTS,
-} from '../../constants';
+import { parseEditButtonId } from '../../constants';
 import { getPendingGiveaway } from '../../state';
-import {
-  createTitleModal,
-  createPrizeModal,
-  createDurationModal,
-  createWinnersModal,
-  createReactionModal,
-  createTriviaQAModal,
-  createTriviaAttemptsModal,
-} from '../../utils/modalFactory';
-import { formatDurationDisplay } from '../../utils/displayFormatters';
+import { openForm } from '../../form/open';
 import { createLogger } from '@internal/utils/logger';
 
 const logger = createLogger('Giveaway');
@@ -56,33 +38,13 @@ export async function handleEditButton(
     return;
   }
 
-  // Show the appropriate modal based on type
+  const modal = openForm(pending, modalType, false);
   try {
-    switch (modalType) {
-      case MODAL_TITLE:
-        await interaction.showModal(createTitleModal(pendingId, pending.title));
-        break;
-      case MODAL_PRIZE:
-        await interaction.showModal(createPrizeModal(pendingId, pending.prizes?.[0]));
-        break;
-      case MODAL_DURATION:
-        await interaction.showModal(createDurationModal(pendingId, formatDurationDisplay(pending.durationMs)));
-        break;
-      case MODAL_WINNERS:
-        await interaction.showModal(createWinnersModal(pendingId, pending.winnerCount));
-        break;
-      case MODAL_REACTION:
-        await interaction.showModal(createReactionModal(pendingId, pending.reactionEmojiInput || pending.reactionDisplayEmoji));
-        break;
-      case MODAL_TRIVIA_QA:
-        await interaction.showModal(createTriviaQAModal(pendingId, pending.triviaQuestion, pending.triviaAnswer));
-        break;
-      case MODAL_TRIVIA_ATTEMPTS:
-        await interaction.showModal(createTriviaAttemptsModal(pendingId, pending.maxTriviaAttempts));
-        break;
-      default:
-        logger.error('Unknown modal type:', modalType);
-        await interaction.reply({ content: 'Unknown action.', flags: MessageFlags.Ephemeral });
+    if (modal) {
+      await interaction.showModal(modal);
+    } else {
+      logger.error('Unknown modal type:', modalType);
+      await interaction.reply({ content: 'Unknown action.', flags: MessageFlags.Ephemeral });
     }
   } catch (error) {
     logger.error('Error showing modal:', error);

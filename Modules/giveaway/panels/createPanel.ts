@@ -22,11 +22,15 @@ import {
   getPendingGiveaway,
   updatePendingGiveaway,
   deletePendingGiveaway,
+  isUntouchedDraft,
 } from '../state';
 import { buildCreatePanelResponse } from './create';
+import { isReadyToStart } from '../form/status';
+import { PANEL_TEXT } from '../form/texts';
 import { buildMainPanelResponse } from './main';
 import { buildPrizeManagerResponse } from './prizeManager';
 import {
+  MAIN_PANEL_ID,
   parseCreateButtonId,
   parseCreateModalId,
   CREATE_BTN_TITLE,
@@ -42,41 +46,60 @@ import {
   CREATE_BTN_TRIVIA_ATTEMPTS,
   CREATE_BTN_COMPETITION_LEADERBOARD,
   CREATE_MODE_DROPDOWN_PREFIX,
-  MODAL_TITLE,
-  MODAL_PRIZE,
-  MODAL_DURATION,
-  MODAL_WINNERS,
-  MODAL_REACTION,
-  MODAL_TRIVIA_QA,
-  MODAL_TRIVIA_ATTEMPTS,
+  MODAL_SETUP,
   PRIZE_PANEL_PREFIX,
 } from '../constants';
-import {
-  createTitleModal,
-  createPrizeModal,
-  createDurationModal,
-  createWinnersModal,
-  createReactionModal,
-  createTriviaQAModal,
-  createTriviaAttemptsModal,
-  showModal,
-} from '../utils/modalFactory';
-import { formatDurationDisplay } from '../utils/displayFormatters';
-import { parseEmoji, resolveEmojisInText } from '@internal/utils/emojiHandler';
+import { setOnePrize } from '../form/apply';
+import { openForm } from '../form/open';
+import { discordTools, submitForm } from '../form/submit';
+import { resolveEmojisInText } from '@internal/utils/emojiHandler';
 import { createLogger } from '@internal/utils/logger';
 
 const logger = createLogger('Giveaway');
 
+/** The drafts whose Start is running, so a second press cannot post the giveaway twice. */
+const starting = new Set<string>();
+
+/** A nonce Discord uses to refuse a second post of the same draft (at most 25 characters). */
+export function startNonce(pendingId: string): string {
+  return pendingId.replace(/-/g, '').slice(0, 25);
+}
+
+function notPosted(context: PanelContext, pending: StoredPendingGiveaway, why: string): PanelResponse {
+  return buildCreatePanelResponse(context, pending, PANEL_TEXT.notPosted(why));
+}
+
 /**
- * Start a giveaway from the create panel
- * Sends announcement to the current channel and registers the giveaway
+ * Start pressed: the draft is read again and checked once more, and one Start at a time runs for a draft.
  */
-async function handleStartGiveaway(
+async function handleStartGiveaway(context: PanelContext, pendingId: string): Promise<PanelResponse> {
+  const guildId = context.guildId!;
+  const pending = getPendingGiveaway(guildId, pendingId);
+  if (!pending) return buildErrorResponse('Giveaway not found. It may have been deleted.');
+  if (starting.has(pendingId)) return buildCreatePanelResponse(context, pending, PANEL_TEXT.starting);
+  if (!isReadyToStart(pending)) return buildCreatePanelResponse(context, pending);
+  starting.add(pendingId);
+  try {
+    return await postGiveaway(context, pending);
+  } finally {
+    starting.delete(pendingId);
+  }
+}
+
+/**
+ * Sends announcement to the current channel and registers the giveaway.
+ * When it cannot be posted or recorded, the draft stays and the create panel says why.
+ */
+async function postGiveaway(
   context: PanelContext,
   pending: StoredPendingGiveaway
 ): Promise<PanelResponse> {
   const guildId = context.guildId!;
   const { client, interaction, channelId } = context;
+
+  if (giveawayManager.getGiveaway(pending.id, guildId)) {
+    return notPosted(context, pending, 'a giveaway started from this draft is already running; it is in the list of giveaways.');
+  }
 
   // Get the channel - prefer context.channelId (Web-UI), fall back to interaction.channel (Discord)
   let channel: any = null;
@@ -89,24 +112,24 @@ async function handleStartGiveaway(
       }
     } catch (error) {
       logger.error('Failed to fetch channel:', error);
-      return buildErrorResponse('Could not access the selected channel. It may have been deleted.');
+      return notPosted(context, pending, 'the bot could not open the selected channel; it may have been deleted.');
     }
   } else if (interaction && 'channel' in interaction && interaction.channel) {
     channel = interaction.channel as any;
   }
 
   if (!channel) {
-    return buildErrorResponse('Could not determine the channel to start the giveaway in.');
+    return notPosted(context, pending, 'the bot could not tell which channel to post in.');
   }
 
   if (!isSendableChannel(channel)) {
-    return buildErrorResponse('Cannot start a giveaway in this channel type.');
+    return notPosted(context, pending, 'the bot cannot post a giveaway in this kind of channel.');
   }
 
   // Create the giveaway object
   const actualEndTime = Date.now() + (pending.durationMs || 3600000);
   const winnerCount = pending.winnerCount || 1;
-  const prizes: string[] = pending.prizes || [];
+  const prizes: string[] = (pending.prizes || []).slice(0, winnerCount);
 
   const giveaway: Giveaway = {
     guildId,
@@ -149,28 +172,44 @@ async function handleStartGiveaway(
   // Build V2 announcement container and components
   const { container, components } = buildGiveawayAnnouncementV2(giveaway, user, guildId);
 
+  let announcementMessage: any;
   try {
-    // Send the V2 announcement message
-    const announcementMessage = await channel.send({
+    announcementMessage = await channel.send({
       components: components.length > 0 ? [container, ...components] : [container],
       flags: MessageFlags.IsComponentsV2,
+      nonce: startNonce(pending.id),
+      enforceNonce: true,
     });
+  } catch (error) {
+    logger.error('Error posting giveaway:', error);
+    const reason = error instanceof Error && error.message ? error.message : 'Discord refused the message.';
+    return notPosted(context, pending, reason.replace(/\.?$/, '.'));
+  }
+  if (!announcementMessage) {
+    return notPosted(context, pending, 'Discord did not return the message.');
+  }
 
-    if (!announcementMessage) {
-      return buildErrorResponse('Failed to send giveaway announcement message.');
+  giveaway.messageId = announcementMessage.id;
+  giveaway.channelId = announcementMessage.channelId;
+
+  let createdGiveaway: Giveaway | null = null;
+  try {
+    createdGiveaway = giveawayManager.addGiveaway(giveaway, guildId);
+  } catch (error) {
+    logger.error('Error recording giveaway:', error);
+  }
+  if (!createdGiveaway) {
+    try {
+      await announcementMessage.delete();
+    } catch (error) {
+      logger.error('Could not take back the giveaway message after its record failed:', error);
+      return notPosted(context, pending, 'its record could not be saved, and the bot could not delete the message it posted; delete that message by hand.');
     }
+    return notPosted(context, pending, 'its record could not be saved, so the bot took the message back.');
+  }
 
-    // Update giveaway with message ID and save
-    giveaway.messageId = announcementMessage.id;
-    giveaway.channelId = announcementMessage.channelId;
-
-    const createdGiveaway = giveawayManager.addGiveaway(giveaway, guildId);
-    if (!createdGiveaway) {
-      return buildErrorResponse('Failed to create giveaway record.');
-    }
-
-    // Delete the pending giveaway
-    deletePendingGiveaway(guildId, pending.id);
+  try {
+    const draftRemoved = deletePendingGiveaway(guildId, pending.id);
 
     // Register reaction tracking (add + remove handlers) if needed
     if (createdGiveaway.entryMode === 'reaction' && createdGiveaway.reactionIdentifier && createdGiveaway.reactionDisplayEmoji) {
@@ -187,12 +226,16 @@ async function handleStartGiveaway(
     // Schedule the giveaway end
     giveawayManager.scheduleGiveawayEnd(context.client, createdGiveaway);
 
+    if (!draftRemoved) {
+      return buildErrorResponse('The giveaway was posted and recorded, but its draft could not be removed from the list. The draft cannot start it a second time; delete it by hand.');
+    }
+
     // Return success with notification - close the panel
     // Silent on Discord (just defer+delete), Web-UI still shows popup
     return closePanelWithSuccess('Giveaway started successfully!', undefined, true);
   } catch (error) {
-    logger.error('Error starting giveaway:', error);
-    return buildErrorResponse('An error occurred while starting the giveaway.');
+    logger.error('Error after posting giveaway:', error);
+    return buildErrorResponse('The giveaway was posted and recorded, but setting up its end failed. Check the list: it may not end on time.');
   }
 }
 
@@ -217,7 +260,7 @@ export async function handleCreatePanelButton(
   context: PanelContext,
   buttonId: string
 ): Promise<PanelResponse | null> {
-  const parsed = parseCreateButtonId(`panel_giveaway_btn_${buttonId}`);
+  const parsed = parseCreateButtonId(`panel_${MAIN_PANEL_ID}_btn_${buttonId}`);
 
   if (!parsed) {
     // Fallback: Try parsing directly from buttonId
@@ -248,20 +291,12 @@ async function handleCreateAction(
     return buildErrorResponse('Giveaway not found. It may have been deleted.');
   }
 
-  // Handle modal-showing actions
-  const modalActions: Record<string, () => Promise<void>> = {
-    [CREATE_BTN_TITLE]: () => showModal(context.interaction, createTitleModal(pendingId, pending.title)),
-    [CREATE_BTN_PRIZE]: () => showModal(context.interaction, createPrizeModal(pendingId, pending.prizes?.[0])),
-    [CREATE_BTN_DURATION]: () => showModal(context.interaction, createDurationModal(pendingId, formatDurationDisplay(pending.durationMs))),
-    [CREATE_BTN_WINNERS]: () => showModal(context.interaction, createWinnersModal(pendingId, pending.winnerCount)),
-    [CREATE_BTN_REACTION]: () => showModal(context.interaction, createReactionModal(pendingId, pending.reactionEmojiInput || pending.reactionDisplayEmoji)),
-    [CREATE_BTN_TRIVIA_QA]: () => showModal(context.interaction, createTriviaQAModal(pendingId, pending.triviaQuestion, pending.triviaAnswer)),
-    [CREATE_BTN_TRIVIA_ATTEMPTS]: () => showModal(context.interaction, createTriviaAttemptsModal(pendingId, pending.maxTriviaAttempts)),
-  };
-
-  if (modalActions[action]) {
-    await modalActions[action]();
-    return null; // Modal shown, no update response
+  const formActions = [CREATE_BTN_TITLE, CREATE_BTN_PRIZE, CREATE_BTN_DURATION, CREATE_BTN_WINNERS, CREATE_BTN_REACTION, CREATE_BTN_TRIVIA_QA, CREATE_BTN_TRIVIA_ATTEMPTS, MODAL_SETUP];
+  if (formActions.includes(action)) {
+    const modal = openForm(pending, action, context.accessMethod === 'web_ui');
+    const interaction = context.interaction as { showModal?: (modal: unknown) => Promise<unknown> } | null;
+    if (modal && interaction?.showModal) await interaction.showModal(modal);
+    return null;
   }
 
   // Handle leaderboard toggle for competition mode
@@ -274,9 +309,7 @@ async function handleCreateAction(
 
   // Handle back button
   if (action === CREATE_BTN_BACK) {
-    // Delete empty giveaway if going back
-    const hasPrize = pending.prizes?.[0];
-    if (pending.title === 'Untitled Giveaway' && !hasPrize) {
+    if (isUntouchedDraft(pending)) {
       deletePendingGiveaway(guildId, pendingId);
     }
     return buildMainPanelResponse(context, 0);
@@ -290,13 +323,14 @@ async function handleCreateAction(
 
   // Handle ready button (save for later)
   if (action === CREATE_BTN_READY) {
+    if (!isReadyToStart(pending)) return buildCreatePanelResponse(context, pending);
     updatePendingGiveaway(guildId, pendingId, { status: 'ready' });
     return buildMainPanelResponse(context, 0);
   }
 
   // Handle start button - actually start the giveaway in the current channel
   if (action === CREATE_BTN_START) {
-    return await handleStartGiveaway(context, pending);
+    return await handleStartGiveaway(context, pendingId);
   }
 
   // Handle prizes button (navigate to Prize Manager for multi-winner)
@@ -320,7 +354,7 @@ export async function handleCreatePanelModal(
   context: PanelContext,
   modalId: string
 ): Promise<PanelResponse> {
-  const parsed = parseCreateModalId(`panel_giveaway_modal_${modalId}`);
+  const parsed = parseCreateModalId(`panel_${MAIN_PANEL_ID}_modal_${modalId}`);
 
   if (!parsed) {
     // Fallback: modalId format is {modalType}_{pendingId}
@@ -363,83 +397,12 @@ async function processModalSubmission(
   const modalInteraction = interaction as ModalSubmitInteraction;
   const fields = modalInteraction.fields;
 
-  // Modal handlers mapped by type
-  const handlers: Record<string, () => void> = {
-    [MODAL_TITLE]: () => {
-      const title = fields.getTextInputValue('title')?.trim();
-      if (title) updatePendingGiveaway(guildId, pendingId, { title });
-    },
-    [MODAL_PRIZE]: () => {
-      let prize = fields.getTextInputValue('prize')?.trim();
-      if (prize && context.client) {
-        // Resolve emoji shortcodes in prize text
-        const guild = context.interaction && 'guild' in context.interaction
-          ? context.interaction.guild
-          : null;
-        prize = resolveEmojisInText(prize, context.client, guild);
-        // Always store in prizes array for consistency
-        const prizes = [...(pending.prizes || [])];
-        prizes[0] = prize;
-        updatePendingGiveaway(guildId, pendingId, { prizes });
-      }
-    },
-    [MODAL_DURATION]: () => {
-      const durationStr = fields.getTextInputValue('duration')?.trim();
-      if (durationStr) {
-        const durationMs = giveawayManager.parseDuration(durationStr);
-        if (durationMs && durationMs > 0) {
-          updatePendingGiveaway(guildId, pendingId, { durationMs });
-        }
-      }
-    },
-    [MODAL_WINNERS]: () => {
-      const winnersStr = fields.getTextInputValue('winners')?.trim();
-      if (winnersStr) {
-        const winnerCount = parseInt(winnersStr, 10);
-        if (!isNaN(winnerCount) && winnerCount > 0 && winnerCount <= 100) {
-          updatePendingGiveaway(guildId, pendingId, { winnerCount });
-        }
-      }
-    },
-    [MODAL_REACTION]: () => {
-      const emojiInput = fields.getTextInputValue('emoji')?.trim();
-      if (emojiInput && context.client) {
-        // Get guild for emoji lookup
-        const guild = context.interaction && 'guild' in context.interaction
-          ? context.interaction.guild
-          : null;
-
-        // Use emoji parser to handle all formats
-        const result = parseEmoji(emojiInput, context.client, guild);
-        if (result.success && result.identifier && result.displayEmoji) {
-          updatePendingGiveaway(guildId, pendingId, {
-            reactionIdentifier: result.identifier,
-            reactionDisplayEmoji: result.displayEmoji,
-          });
-        }
-      }
-    },
-    [MODAL_TRIVIA_QA]: () => {
-      const question = fields.getTextInputValue('question')?.trim();
-      const answer = fields.getTextInputValue('answer')?.trim();
-      if (question && answer) {
-        updatePendingGiveaway(guildId, pendingId, { triviaQuestion: question, triviaAnswer: answer });
-      }
-    },
-    [MODAL_TRIVIA_ATTEMPTS]: () => {
-      const attemptsStr = fields.getTextInputValue('attempts')?.trim();
-      if (attemptsStr) {
-        const attempts = parseInt(attemptsStr, 10);
-        const maxTriviaAttempts = isNaN(attempts) || attempts <= 0 ? -1 : attempts;
-        updatePendingGiveaway(guildId, pendingId, { maxTriviaAttempts });
-      }
-    },
-  };
-
-  // Execute handler if exists
-  if (handlers[modalType]) {
-    handlers[modalType]();
-  } else if (modalType.startsWith('prize_')) {
+  if (!modalType.startsWith('prize_')) {
+    const guild = interaction && 'guild' in interaction ? interaction.guild : null;
+    const result = submitForm(guildId, pendingId, modalType, fields, context.accessMethod === 'web_ui', discordTools(context.client, guild));
+    if (result.kind === 'missing') return buildErrorResponse('Giveaway not found. It may have been deleted.');
+    if (result.kind === 'done') return buildCreatePanelResponse(context, result.pending);
+  } else {
     // Handle prize_{index} modal submissions from Prize Manager
     const prizeIndex = parseInt(modalType.slice(6), 10);
     if (!isNaN(prizeIndex)) {
@@ -450,13 +413,7 @@ async function processModalSubmission(
           ? context.interaction.guild
           : null;
         prize = resolveEmojisInText(prize, context.client, guild);
-        const prizes = [...(pending.prizes || [])];
-        // Expand array if needed
-        while (prizes.length <= prizeIndex) {
-          prizes.push('');
-        }
-        prizes[prizeIndex] = prize;
-        updatePendingGiveaway(guildId, pendingId, { prizes });
+        updatePendingGiveaway(guildId, pendingId, setOnePrize(pending, prizeIndex, prize));
 
         // Return to Prize Manager panel after saving
         const updatedPending = getPendingGiveaway(guildId, pendingId);

@@ -23,6 +23,7 @@ import { createV2Response, V2Colors } from '@internal/utils/panel/v2';
 import { createPanelCloseButton } from '@internal/utils/panel/panelResponseUtils';
 import { StoredPendingGiveaway } from '../types';
 import { getPendingGiveaway } from '../state';
+import { PANEL_TEXT } from '../form/texts';
 import * as giveawayManager from '../manager/giveawayManager';
 import {
   PRIZES_PER_PAGE,
@@ -73,9 +74,10 @@ export function buildPrizeManagerResponse(
   const winnerCount = pending.winnerCount || 1;
   const prizes = pending.prizes || [];
 
-  // Create prize slots (fill empty slots up to winnerCount)
+  let lastSet = prizes.length - 1;
+  while (lastSet >= 0 && !prizes[lastSet]?.trim()) lastSet--;
   const prizeSlots: PrizeSlot[] = [];
-  for (let i = 0; i < winnerCount; i++) {
+  for (let i = 0; i < Math.max(winnerCount, lastSet + 1); i++) {
     prizeSlots.push({
       index: i,
       prize: prizes[i] || null,
@@ -112,7 +114,9 @@ export function buildPrizeManagerResponse(
 
   // Footer info
   container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(`-# ${configuredCount}/${winnerCount} prizes configured`)
+    new TextDisplayBuilder().setContent(configuredCount > winnerCount
+      ? `-# ${configuredCount} prizes set for ${winnerCount} ${winnerCount === 1 ? 'winner' : 'winners'}`
+      : `-# ${configuredCount}/${winnerCount} prizes configured`)
   );
 
   container.addSeparatorComponents(
@@ -189,6 +193,8 @@ function buildPrizeListDescription(
   // Status header
   if (configuredCount === winnerCount) {
     lines.push(`\u2705 **All prizes configured!**\n`);
+  } else if (configuredCount > winnerCount) {
+    lines.push(`\u26A0\uFE0F **${PANEL_TEXT.prizeCount(configuredCount, winnerCount)}**: remove the prizes past #${winnerCount} with the Prize button\n`);
   } else {
     lines.push(`\u26A0\uFE0F **${winnerCount - configuredCount} prize(s) still needed**\n`);
   }
@@ -196,9 +202,10 @@ function buildPrizeListDescription(
   // Prize list
   for (const slot of slots) {
     const num = slot.index + 1;
+    const over = slot.index >= winnerCount ? ` \u26A0\uFE0F *over the ${winnerCount} ${winnerCount === 1 ? 'winner' : 'winners'}*` : '';
     if (slot.prize) {
       // Show prize with spoiler tags (hidden by default)
-      lines.push(`**${num}.** ||${slot.prize}||`);
+      lines.push(`**${num}.** ||${slot.prize}||${over}`);
     } else {
       lines.push(`**${num}.** \u274C *Not Set*`);
     }

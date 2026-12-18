@@ -53,6 +53,13 @@ class CacheService {
   hasTimer(giveawayId: string): boolean {
     return this.activeTimers.has(giveawayId);
   }
+
+  clearAllTimers(): number {
+    const count = this.activeTimers.size;
+    for (const timer of this.activeTimers.values()) clearTimeout(timer);
+    this.activeTimers.clear();
+    return count;
+  }
 }
 
 // Export singleton instance

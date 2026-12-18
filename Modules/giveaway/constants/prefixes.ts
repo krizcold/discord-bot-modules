@@ -60,6 +60,7 @@ export const MODAL_WINNERS = 'winners';
 export const MODAL_REACTION = 'reaction';
 export const MODAL_TRIVIA_QA = 'trivia_qa';
 export const MODAL_TRIVIA_ATTEMPTS = 'trivia_attempts';
+export const MODAL_SETUP = 'setup';
 
 // =============================================================================
 // DETAIL PANEL (Viewing existing giveaway)

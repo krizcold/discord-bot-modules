@@ -37,7 +37,5 @@ export {
 
 // Helpers
 export {
-  formatDuration,
-  parseDuration,
   getSessionIdFromCustomId
 } from './utils/helpers';

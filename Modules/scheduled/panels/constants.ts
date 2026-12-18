@@ -93,7 +93,7 @@ export const MODAL = {
 
 // Pagination
 export const GROUPS_PER_PAGE = 6;
-export const MESSAGES_PER_PAGE = 6;
+export const MESSAGES_PER_PAGE = 5;
 
 // Schedule type labels
 export const SCHEDULE_TYPE_LABELS: Record<string, string> = {

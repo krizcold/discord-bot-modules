@@ -26,27 +26,45 @@ import {
   createButtonRow,
   V2Colors,
 } from '@internal/utils/panel/v2';
-import { getModuleSetting } from '@internal/utils/settings/settingsStorage';
-
 import { getAllGroups } from '../manager/data';
-import { RoleAssignmentGroup } from '../types/roleAssign';
+import { PendingRoleAssignment, RoleAssignmentGroup } from '../types/roleAssign';
 import {
   LIST_PANEL_ID,
-  MODULE_NAME,
   BTN_LIST_NEW,
   BTN_LIST_EDIT,
+  BTN_LIST_OPEN,
   BTN_LIST_PREV,
   BTN_LIST_NEXT,
   BTN_LIST_PAGE,
   GROUPS_PER_PAGE,
 } from '../constants/prefixes';
 import {
+  MAX_DRAFTS,
+  countDrafts,
   createPendingAssignment,
-  updatePendingAssignment,
+  draftForGroup,
+  editedGroup,
+  getPendingAssignment,
+  holdsNothing,
+  loadPendingAssignments,
+  removeOldEmptyDrafts,
 } from '../state';
+import { getMaxGroups } from '../utils/limits';
+import { resolveActor, Actor } from '../utils/actor';
+import { buildDraftGoneResponse, checkFor, guildOf } from './createView';
+import { resolveEmojisInText, truncateWithEmojis } from '@internal/utils/emojiHandler';
+import { EmojiScope } from '../utils/messageBuilder';
 
-// Default max groups per guild
-const DEFAULT_MAX_GROUPS = 8;
+export const LIST_TEXT = {
+  unsaved: 'unsaved changes',
+  open: 'Open',
+  drafts: (count: number) => `-# *\`${count}\` Draft${count === 1 ? '' : 's'}*`,
+  published: (count: number) => `-# *\`${count}\` Published*`,
+  newOffGroups: (max: number) => `New Group is off: this server has ${max} published groups, the most allowed. Delete one first.`,
+  newOffDrafts: `New Group is off: this server has ${MAX_DRAFTS} drafts, the most allowed. Publish or delete one first.`,
+  draftsFull: `Nothing was opened: this server has ${MAX_DRAFTS} drafts, the most allowed. Publish or delete one first.`,
+  groupGone: 'That group no longer exists. It may have been deleted.',
+};
 
 // State storage for list panel pagination
 const listPanelState = new Map<string, { currentPage: number }>();
@@ -129,33 +147,48 @@ function buildMessageLink(guildId: string, channelId: string, messageId: string,
 }
 
 /**
- * Get max groups setting
- */
-function getMaxGroups(guildId: string): number {
-  return getModuleSetting<number>(MODULE_NAME, 'limits.maxGroups', guildId) ?? DEFAULT_MAX_GROUPS;
-}
-
-/**
  * Get group display name
  */
-function getGroupName(group: RoleAssignmentGroup): string {
+function getGroupName(group: RoleAssignmentGroup, scope: EmojiScope): string {
   if (group.embedTitle) {
-    return group.embedTitle;
+    return truncateWithEmojis(resolveEmojisInText(group.embedTitle, scope.client, scope.guild), 100);
   }
   if (group.textContent) {
-    // Take first line, truncate if needed
     const firstLine = group.textContent.split('\n')[0];
-    return firstLine.length > 30 ? firstLine.substring(0, 27) + '...' : firstLine;
+    return truncateWithEmojis(resolveEmojisInText(firstLine, scope.client, scope.guild), 30);
   }
   return `Group ${group.id.substring(0, 8)}`;
 }
 
-/**
- * Group with message status info
- */
-interface GroupWithStatus {
-  group: RoleAssignmentGroup;
-  messageLink: string;
+function getDraftName(pending: PendingRoleAssignment, scope: EmojiScope): string {
+  const name = pending.embedTitle || (pending.textContent ? pending.textContent.split('\n')[0] : '');
+  if (!name) return `Draft ${pending.id.substring(0, 8)}`;
+  return truncateWithEmojis(resolveEmojisInText(name, scope.client, scope.guild), 30);
+}
+
+type ListRow =
+  | { kind: 'draft'; pending: PendingRoleAssignment }
+  | { kind: 'group'; group: RoleAssignmentGroup; changed: boolean };
+
+interface ListData {
+  rows: ListRow[];
+  groups: RoleAssignmentGroup[];
+  draftCount: number;
+  storedDrafts: number;
+}
+
+/** Drafts first (newest first), then published groups, as the giveaway lists its pending giveaways before the rest. */
+function listData(guildId: string): ListData {
+  const groups = getAllGroups(guildId);
+  removeOldEmptyDrafts(guildId, groups);
+  const pendings = loadPendingAssignments(guildId).filter(pending => !holdsNothing(pending, groups));
+  const drafts = pendings.filter(pending => !editedGroup(pending, groups)).sort((a, b) => b.createdAt - a.createdAt);
+  const changed = new Set(pendings.map(pending => editedGroup(pending, groups)).filter((group): group is RoleAssignmentGroup => !!group).map(group => group.id));
+  const rows: ListRow[] = [
+    ...drafts.map(pending => ({ kind: 'draft' as const, pending })),
+    ...groups.map(group => ({ kind: 'group' as const, group, changed: changed.has(group.id) })),
+  ];
+  return { rows, groups, draftCount: drafts.length, storedDrafts: countDrafts(guildId, groups) };
 }
 
 /**
@@ -163,14 +196,17 @@ interface GroupWithStatus {
  */
 async function buildListContainer(
   context: PanelContext,
-  groups: RoleAssignmentGroup[],
+  data: ListData,
   currentPage: number,
   totalPages: number,
-  maxGroups: number
+  maxGroups: number,
+  notice?: string
 ): Promise<ContainerBuilder> {
   const container = createContainer(V2Colors.primary);
   const guildId = context.guildId!;
+  const { rows, groups } = data;
   const atLimit = groups.length >= maxGroups;
+  const draftsFull = data.storedDrafts >= MAX_DRAFTS;
 
   // Title with count
   container.addTextDisplayComponents(
@@ -178,13 +214,13 @@ async function buildListContainer(
   );
 
   container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(`-# ${groups.length}/${maxGroups} groups \u00B7 Manage role assignment messages`)
+    new TextDisplayBuilder().setContent(`-# ${groups.length}/${maxGroups} groups \u00B7 Manage role assignment messages${notice ? `\n\u274C ${notice}` : ''}`)
   );
 
   container.addSeparatorComponents(createSeparator());
 
   // Empty state
-  if (groups.length === 0) {
+  if (rows.length === 0) {
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         '**No role assignment groups**\n\n' +
@@ -195,43 +231,53 @@ async function buildListContainer(
   } else {
     // Calculate pagination
     const startIdx = (currentPage - 1) * GROUPS_PER_PAGE;
-    const endIdx = Math.min(startIdx + GROUPS_PER_PAGE, groups.length);
-    const pageGroups = groups.slice(startIdx, endIdx);
+    const endIdx = Math.min(startIdx + GROUPS_PER_PAGE, rows.length);
+    const pageRows = rows.slice(startIdx, endIdx);
+    const guild = guildOf(context);
+    const actor: Actor = guild ? await resolveActor(context, guild) : { kind: 'owner' };
+    const scope: EmojiScope = { client: context.client, guild };
 
-    // Check message status for each group (first message only)
-    const groupsWithStatus: GroupWithStatus[] = await Promise.all(
-      pageGroups.map(async (group) => {
-        const firstMessageId = group.messageIds[0];
-        let messageLink = '\u274C Deleted';
-
-        if (firstMessageId) {
-          const exists = await checkMessageExists(context.client, group.channelId, firstMessageId);
-          messageLink = buildMessageLink(guildId, group.channelId, firstMessageId, exists);
-        }
-
-        return { group, messageLink };
-      })
-    );
-
-    // Show groups as sections with Edit button
-    for (const { group, messageLink } of groupsWithStatus) {
-      const name = getGroupName(group);
-      const summary = formatGroupSummary(group);
-
-      container.addSectionComponents(
-        new SectionBuilder()
+    const sections = await Promise.all(pageRows.map(async (row): Promise<SectionBuilder> => {
+      if (row.kind === 'draft') {
+        const { check } = await checkFor(context, row.pending, { guild, actor });
+        return new SectionBuilder()
           .addTextDisplayComponents(
-            new TextDisplayBuilder().setContent(`**${name}**`),
-            new TextDisplayBuilder().setContent(`-# ${summary} \u00B7 ${messageLink}`)
+            new TextDisplayBuilder().setContent(`${check.icon} **${getDraftName(row.pending, scope)}**`),
+            new TextDisplayBuilder().setContent(`-# ${check.summary}`)
           )
           .setButtonAccessory(
             new ButtonBuilder()
-              .setCustomId(`panel_${LIST_PANEL_ID}_btn_${BTN_LIST_EDIT}_${group.id}`)
-              .setLabel('Edit')
+              .setCustomId(`panel_${LIST_PANEL_ID}_btn_${BTN_LIST_OPEN}_${row.pending.id}`)
+              .setLabel(LIST_TEXT.open)
               .setStyle(ButtonStyle.Secondary)
-          )
-      );
-    }
+          );
+      }
+      const { group } = row;
+      const firstMessageId = group.messageIds[0];
+      let messageLink = '\u274C Deleted';
+      if (firstMessageId) {
+        const exists = await checkMessageExists(context.client, group.channelId, firstMessageId);
+        messageLink = buildMessageLink(guildId, group.channelId, firstMessageId, exists);
+      }
+      const changes = row.changed ? ` \u00B7 ${LIST_TEXT.unsaved}` : '';
+      return new SectionBuilder()
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(`**${getGroupName(group, scope)}**`),
+          new TextDisplayBuilder().setContent(`-# ${formatGroupSummary(group)} \u00B7 ${messageLink}${changes}`)
+        )
+        .setButtonAccessory(
+          new ButtonBuilder()
+            .setCustomId(`panel_${LIST_PANEL_ID}_btn_${BTN_LIST_EDIT}_${group.id}`)
+            .setLabel('Edit')
+            .setStyle(ButtonStyle.Secondary)
+        );
+    }));
+    for (const section of sections) container.addSectionComponents(section);
+
+    const summaryLines: string[] = [];
+    if (data.draftCount > 0) summaryLines.push(LIST_TEXT.drafts(data.draftCount));
+    if (groups.length > 0) summaryLines.push(LIST_TEXT.published(groups.length));
+    if (summaryLines.length > 0) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(summaryLines.join('\n')));
 
     // Page indicator (always show for consistency)
     container.addTextDisplayComponents(
@@ -240,6 +286,8 @@ async function buildListContainer(
   }
 
   container.addSeparatorComponents(createSeparator());
+  if (atLimit) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${LIST_TEXT.newOffGroups(maxGroups)}`));
+  else if (draftsFull) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${LIST_TEXT.newOffDrafts}`));
 
   // Action buttons - pagination always visible, disabled at boundaries
   const actionButtons: ButtonBuilder[] = [];
@@ -257,7 +305,7 @@ async function buildListContainer(
   // New group button (disabled if at limit)
   actionButtons.push(
     createButton(`panel_${LIST_PANEL_ID}_btn_${BTN_LIST_NEW}`, '+ New Group', ButtonStyle.Primary)
-      .setDisabled(atLimit)
+      .setDisabled(atLimit || draftsFull)
   );
 
   container.addActionRowComponents(createButtonRow(...actionButtons));
@@ -268,13 +316,13 @@ async function buildListContainer(
 /**
  * Build the list panel response
  */
-async function buildListResponse(context: PanelContext): Promise<PanelResponse> {
+async function buildListResponse(context: PanelContext, notice?: string): Promise<PanelResponse> {
   const guildId = context.guildId!;
   const userId = context.userId;
 
-  const groups = getAllGroups(guildId);
+  const data = listData(guildId);
   const maxGroups = getMaxGroups(guildId);
-  const totalPages = Math.max(1, Math.ceil(groups.length / GROUPS_PER_PAGE));
+  const totalPages = Math.max(1, Math.ceil(data.rows.length / GROUPS_PER_PAGE));
 
   // Get current page from state
   let currentPage = getListState(guildId, userId).currentPage;
@@ -283,7 +331,7 @@ async function buildListResponse(context: PanelContext): Promise<PanelResponse> 
     updateListState(guildId, userId, { currentPage });
   }
 
-  const container = await buildListContainer(context, groups, currentPage, totalPages, maxGroups);
+  const container = await buildListContainer(context, data, currentPage, totalPages, maxGroups, notice);
   return createV2Response([container]);
 }
 
@@ -328,24 +376,17 @@ const listPanel: PanelOptions = {
     }
 
     if (buttonId === BTN_LIST_NEXT) {
-      const groups = getAllGroups(guildId);
-      const totalPages = Math.ceil(groups.length / GROUPS_PER_PAGE);
+      const totalPages = Math.max(1, Math.ceil(listData(guildId).rows.length / GROUPS_PER_PAGE));
       updateListState(guildId, userId, { currentPage: Math.min(totalPages, state.currentPage + 1) });
       return await buildListResponse(context);
     }
 
     // Handle new group - create pending and navigate to create panel
     if (buttonId === BTN_LIST_NEW) {
-      // Check if at limit
       const groups = getAllGroups(guildId);
       const maxGroups = getMaxGroups(guildId);
-      if (groups.length >= maxGroups) {
-        return createV2Response([
-          createContainer(V2Colors.warning)
-            .addTextDisplayComponents(createText('## Limit Reached'))
-            .addTextDisplayComponents(createText(`You have reached the maximum of ${maxGroups} role assignment groups.`))
-        ]);
-      }
+      if (groups.length >= maxGroups) return await buildListResponse(context, LIST_TEXT.newOffGroups(maxGroups));
+      if (countDrafts(guildId, groups) >= MAX_DRAFTS) return await buildListResponse(context, LIST_TEXT.newOffDrafts);
 
       const pending = createPendingAssignment(guildId, userId);
 
@@ -357,41 +398,23 @@ const listPanel: PanelOptions = {
       return createPanel.default.callback(context);
     }
 
-    // Handle edit group - load group into pending and navigate to create panel
+    if (buttonId.startsWith(BTN_LIST_OPEN + '_')) {
+      const pendingId = buttonId.substring(BTN_LIST_OPEN.length + 1);
+      if (!getPendingAssignment(guildId, pendingId)) return buildDraftGoneResponse();
+      context.data = { pendingId };
+      const createPanel = await import('./createPanel');
+      return createPanel.default.callback(context);
+    }
+
     if (buttonId.startsWith(BTN_LIST_EDIT + '_')) {
       const groupId = buttonId.substring(BTN_LIST_EDIT.length + 1);
-      const group = getAllGroups(guildId).find(g => g.id === groupId);
+      const groups = getAllGroups(guildId);
+      const group = groups.find(g => g.id === groupId);
+      if (!group) return await buildListResponse(context, LIST_TEXT.groupGone);
 
-      if (!group) {
-        return createV2Response([
-          createContainer(V2Colors.danger)
-            .addTextDisplayComponents(createText('## Error'))
-            .addTextDisplayComponents(createText('Group not found. It may have been deleted.'))
-        ]);
-      }
-
-      // Create pending from existing group for editing
-      const pending = createPendingAssignment(guildId, userId);
-
-      // Copy group data to pending
-      updatePendingAssignment(guildId, pending.id, {
-        displayMode: group.displayMode,
-        interactionMode: group.interactionMode,
-        selectionMode: group.selectionMode,
-        reactionPersist: group.reactionPersist,
-        embedTitle: group.embedTitle,
-        embedDescription: group.embedDescription,
-        embedColor: group.embedColor,
-        embedThumbnail: group.embedThumbnail,
-        embedFooter: group.embedFooter,
-        textContent: group.textContent,
-        roles: [...group.roles],
-        isEditing: true,
-        originalGroupId: group.id,
-      });
-
-      // Navigate to create panel with the pending ID
-      context.data = { pendingId: pending.id };
+      const result = draftForGroup(guildId, userId, group, groups);
+      if ('full' in result) return await buildListResponse(context, LIST_TEXT.draftsFull);
+      context.data = { pendingId: result.pending.id };
 
       // Import and call the create panel
       const createPanel = await import('./createPanel');

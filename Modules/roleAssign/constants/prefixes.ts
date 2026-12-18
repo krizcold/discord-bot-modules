@@ -6,6 +6,7 @@ export const DATA_FILE = 'role-groups.json';
 // List panel button actions
 export const BTN_LIST_NEW = 'new';
 export const BTN_LIST_EDIT = 'edit';
+export const BTN_LIST_OPEN = 'open';
 export const BTN_LIST_PREV = 'prev';
 export const BTN_LIST_NEXT = 'next';
 export const BTN_LIST_PAGE = 'page';
@@ -29,6 +30,7 @@ export const BTN_EDIT_TEXT = 'edit_text';     // Shows edit text modal
 export const BTN_PUBLISH = 'publish';         // Publish role assignment to channel
 export const BTN_SAVE_EDIT = 'save_edit';     // Save edits to existing group
 export const BTN_DELETE = 'delete';           // Delete pending/group
+export const BTN_DISCARD = 'discard';         // Remove the draft of a published group, keep the group
 
 // Helper to build panel button custom IDs
 export function buildButtonId(action: string, ...data: string[]): string {
@@ -74,6 +76,7 @@ export const DROPDOWN_INTERACTION_MODE = 'interaction_mode';
 export const DROPDOWN_DISPLAY_MODE = 'display_mode';
 export const DROPDOWN_REACTION_PERSIST = 'reaction_persist';
 export const DROPDOWN_ROLE_SELECT = 'role_select';
+export const DROPDOWN_REMOVE_ROLE = 'remove_role';
 
 // Modal IDs (panel_ prefix for panel handling)
 export const MODAL_ADD_ROLE = 'add_role';

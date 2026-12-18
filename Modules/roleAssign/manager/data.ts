@@ -3,19 +3,26 @@ import { loadModuleData, saveModuleData } from '@internal/utils/dataManager';
 import { cacheService } from './cache';
 import { MODULE_NAME, DATA_FILE } from '../constants/prefixes';
 
+export const groupStore = {
+  load: (guildId: string): RoleAssignmentGroup[] => loadModuleData(DATA_FILE, guildId, MODULE_NAME, []),
+  save: (guildId: string, groups: RoleAssignmentGroup[]): void => {
+    saveModuleData(DATA_FILE, guildId, MODULE_NAME, groups);
+  },
+};
+
 function loadGroups(guildId: string, forceReload = false): RoleAssignmentGroup[] {
   if (!forceReload && cacheService.isLoaded(guildId)) {
     return cacheService.getGroups(guildId) || [];
   }
 
-  const groups: RoleAssignmentGroup[] = loadModuleData(DATA_FILE, guildId, MODULE_NAME, []);
+  const groups: RoleAssignmentGroup[] = groupStore.load(guildId);
   cacheService.setGroups(guildId, groups);
   cacheService.markLoaded(guildId);
   return groups;
 }
 
 function saveGroups(guildId: string, groups: RoleAssignmentGroup[]): void {
-  saveModuleData(DATA_FILE, guildId, MODULE_NAME, groups);
+  groupStore.save(guildId, groups);
   cacheService.setGroups(guildId, groups);
 }
 

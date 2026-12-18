@@ -7,11 +7,11 @@ import {
   PermissionsBitField,
 } from 'discord.js';
 import { ContextMenuCommandOptions } from '@bot/types/commandTypes';
-import { getGroupByMessageId } from '../manager/data';
+import { getAllGroups, getGroupByMessageId } from '../manager/data';
 import { getPanelManager } from '@internal/utils/panelManager';
 import { PANEL_ID } from '../constants/prefixes';
-import { createPendingAssignment, updatePendingAssignment } from '../state';
-import { RoleAssignmentGroup } from '../types/roleAssign';
+import { draftForGroup } from '../state';
+import { LIST_TEXT } from '../panels/listPanel';
 
 const editRoleAssignmentCommand: ContextMenuCommandOptions<MessageContextMenuCommandInteraction> = {
   name: 'Edit Role Assignment',
@@ -50,21 +50,12 @@ const editRoleAssignmentCommand: ContextMenuCommandOptions<MessageContextMenuCom
       return;
     }
 
-    const pending = createPendingAssignment(guildId, interaction.user.id);
-    updatePendingAssignment(guildId, pending.id, {
-      isEditing: true,
-      originalGroupId: group.id,
-      displayMode: group.displayMode,
-      interactionMode: group.interactionMode,
-      selectionMode: group.selectionMode,
-      embedTitle: group.embedTitle,
-      embedDescription: group.embedDescription,
-      embedColor: group.embedColor,
-      embedThumbnail: group.embedThumbnail,
-      embedFooter: group.embedFooter,
-      textContent: group.textContent,
-      roles: [...group.roles],
-    });
+    const result = draftForGroup(guildId, interaction.user.id, group, getAllGroups(guildId));
+    if ('full' in result) {
+      await interaction.reply({ content: LIST_TEXT.draftsFull, flags: MessageFlags.Ephemeral });
+      return;
+    }
+    const pending = result.pending;
 
     const panelManager = getPanelManager(client);
     const context = panelManager.createDirectCommandContext(PANEL_ID, interaction, client);

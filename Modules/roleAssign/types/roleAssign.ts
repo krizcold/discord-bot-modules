@@ -62,6 +62,8 @@ export interface PendingRoleAssignment {
 
   isEditing?: boolean;
   originalGroupId?: string;
+  /** The group's updatedAt when this change draft was made from it; a draft is stale when the group changed since. */
+  originalUpdatedAt?: number;
 }
 
 export const LIMITS = {

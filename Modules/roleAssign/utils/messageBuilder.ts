@@ -2,12 +2,15 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  Client,
   EmbedBuilder,
+  Guild,
   MessageCreateOptions,
   ContainerBuilder,
   TextDisplayBuilder,
   MessageFlags,
 } from 'discord.js';
+import { resolveEmojisInText, simplifyEmojisForPlainText, truncateWithEmojis } from '@internal/utils/emojiHandler';
 import {
   RoleAssignmentGroup,
   RoleAssignmentEntry,
@@ -15,6 +18,49 @@ import {
   LIMITS,
 } from '../types/roleAssign';
 import { RA_ROLE_BTN_PREFIX } from '../constants/prefixes';
+
+/** Where typed `:name:` emojis are looked up: the client's emojis and the server's own. */
+export interface EmojiScope {
+  client: Client;
+  guild: Guild | null;
+}
+
+export interface ShownTexts {
+  title?: string;
+  description?: string;
+  footer?: string;
+  text?: string;
+}
+
+function shown(text: string | undefined, scope: EmojiScope): string | undefined {
+  return text ? resolveEmojisInText(text, scope.client, scope.guild) : text;
+}
+
+/** The group's typed texts as they are posted, with their emojis resolved. */
+export function shownTexts(group: RoleAssignmentGroup | PendingRoleAssignment, scope: EmojiScope): ShownTexts {
+  return {
+    title: shown(group.embedTitle, scope),
+    description: shown(group.embedDescription, scope),
+    footer: shown(group.embedFooter, scope),
+    text: shown(group.textContent, scope),
+  };
+}
+
+export const BUTTON_LABEL_MAX = 80;
+
+/** A role's button label as it is posted: emojis resolved, server emojis as plain `:name:` since a label cannot draw them. */
+export function shownLabel(label: string, scope: EmojiScope): string {
+  return simplifyEmojisForPlainText(resolveEmojisInText(label, scope.client, scope.guild));
+}
+
+export function v2Heading(title: string | undefined): string {
+  return title ? `# ${title}` : '';
+}
+
+/** The text of the Components V2 message: its heading and description, one line apart. */
+export function v2Text(texts: ShownTexts): string {
+  return [v2Heading(texts.title), texts.description || ''].filter(Boolean).join('\n');
+}
 
 export function calculateMessageCount(
   roleCount: number,
@@ -28,7 +74,8 @@ export function calculateMessageCount(
 
 export function buildRoleButtons(
   groupId: string,
-  roles: RoleAssignmentEntry[]
+  roles: RoleAssignmentEntry[],
+  scope: EmojiScope
 ): ActionRowBuilder<ButtonBuilder>[] {
   const rows: ActionRowBuilder<ButtonBuilder>[] = [];
   let currentRow = new ActionRowBuilder<ButtonBuilder>();
@@ -37,9 +84,11 @@ export function buildRoleButtons(
   for (const role of roles) {
     const button = new ButtonBuilder()
       .setCustomId(`${RA_ROLE_BTN_PREFIX}_${groupId}_${role.roleId}`)
-      .setLabel(role.label)
       .setStyle(role.style || ButtonStyle.Secondary);
 
+    if (role.label) {
+      button.setLabel(truncateWithEmojis(shownLabel(role.label, scope), BUTTON_LABEL_MAX));
+    }
     if (role.emoji) {
       button.setEmoji(role.emoji);
     }
@@ -62,16 +111,18 @@ export function buildRoleButtons(
 }
 
 export function buildRoleEmbed(
-  group: RoleAssignmentGroup | PendingRoleAssignment
+  group: RoleAssignmentGroup | PendingRoleAssignment,
+  scope: EmojiScope
 ): EmbedBuilder {
   const embed = new EmbedBuilder();
+  const texts = shownTexts(group, scope);
 
-  if (group.embedTitle) {
-    embed.setTitle(group.embedTitle);
+  if (texts.title) {
+    embed.setTitle(texts.title);
   }
 
-  if (group.embedDescription) {
-    embed.setDescription(group.embedDescription);
+  if (texts.description) {
+    embed.setDescription(texts.description);
   }
 
   if (group.embedColor) {
@@ -85,8 +136,8 @@ export function buildRoleEmbed(
     embed.setThumbnail(group.embedThumbnail);
   }
 
-  if (group.embedFooter) {
-    embed.setFooter({ text: group.embedFooter });
+  if (texts.footer) {
+    embed.setFooter({ text: texts.footer });
   }
 
   return embed;
@@ -114,7 +165,8 @@ function buildV2Container(
   group: RoleAssignmentGroup | PendingRoleAssignment,
   groupId: string,
   roleSubset: RoleAssignmentEntry[],
-  interactionMode: 'button' | 'reaction'
+  interactionMode: 'button' | 'reaction',
+  scope: EmojiScope
 ): ContainerBuilder {
   const container = new ContainerBuilder();
 
@@ -125,20 +177,14 @@ function buildV2Container(
     container.setAccentColor(0x5865F2);
   }
 
-  const textParts = [
-    group.embedTitle ? `# ${group.embedTitle}` : '',
-    group.embedDescription || '',
-  ].filter(Boolean);
-
-  if (textParts.length > 0) {
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(textParts.join('\n'))
-    );
+  const content = v2Text(shownTexts(group, scope));
+  if (content) {
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(content));
   }
 
   // Only add buttons for button interaction mode, NOT for reactions
   if (interactionMode === 'button') {
-    const buttonRows = buildRoleButtons(groupId, roleSubset);
+    const buttonRows = buildRoleButtons(groupId, roleSubset, scope);
     for (const row of buttonRows) {
       container.addActionRowComponents(row);
     }
@@ -149,7 +195,8 @@ function buildV2Container(
 
 export function buildGroupMessages(
   group: RoleAssignmentGroup | PendingRoleAssignment,
-  groupId: string
+  groupId: string,
+  scope: EmojiScope
 ): GroupMessagePayload[] {
   const roles = group.roles || [];
   const displayMode = group.displayMode || 'embed-inside';
@@ -177,27 +224,27 @@ export function buildGroupMessages(
     if (displayMode === 'embed-inside') {
       if (i === 0) {
         payload.useV2 = true;
-        payload.container = buildV2Container(group, groupId, roleSubset, interactionMode);
+        payload.container = buildV2Container(group, groupId, roleSubset, interactionMode, scope);
       }
     } else if (displayMode === 'embed-outside') {
       if (i === 0) {
-        payload.embeds = [buildRoleEmbed(group)];
+        payload.embeds = [buildRoleEmbed(group, scope)];
       } else if (interactionMode === 'reaction') {
         // Overflow messages for reaction mode use invisible character
         payload.content = INVISIBLE_CHAR;
       }
       if (interactionMode === 'button') {
-        payload.components = buildRoleButtons(groupId, roleSubset);
+        payload.components = buildRoleButtons(groupId, roleSubset, scope);
       }
     } else if (displayMode === 'text-only') {
       if (i === 0 && group.textContent) {
-        payload.content = group.textContent;
+        payload.content = shown(group.textContent, scope);
       } else if (i > 0 && interactionMode === 'reaction') {
         // Overflow messages for reaction mode use invisible character
         payload.content = INVISIBLE_CHAR;
       }
       if (interactionMode === 'button') {
-        payload.components = buildRoleButtons(groupId, roleSubset);
+        payload.components = buildRoleButtons(groupId, roleSubset, scope);
       }
     }
 

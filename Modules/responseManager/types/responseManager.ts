@@ -54,6 +54,12 @@ export interface CooldownConfig {
   reloadSeconds: number;
 }
 
+/** The text typed for a cooldown field that could not be used, kept until it is fixed; null for a field that was used. */
+export interface CooldownTyped {
+  charges: string | null;
+  reload: string | null;
+}
+
 /**
  * Response item with value and optional display format
  * For emojis: value = identifier (ID or unicode), displayValue = <:name:id>, inputValue = :name:
@@ -89,6 +95,7 @@ export interface ResponseGroup {
   // Keyword cooldown applies per-keyword only if >1 keyword exists
   groupCooldown?: CooldownConfig;
   keywordCooldown?: CooldownConfig;
+  cooldownTyped?: { group?: CooldownTyped; keyword?: CooldownTyped };
 
   // Make reply/respond messages ephemeral (only visible to trigger user)
   ephemeral?: boolean;

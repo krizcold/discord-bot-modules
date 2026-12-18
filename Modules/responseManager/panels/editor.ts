@@ -48,6 +48,7 @@ import {
   clearPanelState,
 } from '../utils/pageState';
 import { ResponseGroup, MatchMode, ResponseType, usesKeywords, activeKeywords } from '../types/responseManager';
+import { reloadText } from '../utils/cooldownForm';
 import { formatResponsePreview } from '../utils/responseVariables';
 import {
   EDITOR_PANEL_ID,
@@ -246,14 +247,14 @@ function buildEditorContainer(
 
   let cooldownPreview: string;
   if (groupCd.charges === 0 && (!hasMultiKeywords || (keywordCd.charges === 0 && keywordCd.reloadSeconds === 0))) {
-    cooldownPreview = `-# Default (${groupCd.reloadSeconds}s group reload)`;
+    cooldownPreview = `-# Default (${reloadText(groupCd.reloadSeconds)} group reload)`;
   } else {
     const parts: string[] = [];
     const gCharges = groupCd.charges === 0 ? '∞' : groupCd.charges;
-    parts.push(`Group: ${gCharges}/${groupCd.reloadSeconds}s`);
+    parts.push(`Group: ${gCharges}/${reloadText(groupCd.reloadSeconds)}`);
     if (hasMultiKeywords && (keywordCd.charges > 0 || keywordCd.reloadSeconds > 0)) {
       const kCharges = keywordCd.charges === 0 ? '∞' : keywordCd.charges;
-      parts.push(`Keyword: ${kCharges}/${keywordCd.reloadSeconds}s`);
+      parts.push(`Keyword: ${kCharges}/${reloadText(keywordCd.reloadSeconds)}`);
     }
     cooldownPreview = `-# ${parts.join(' | ')}`;
   }

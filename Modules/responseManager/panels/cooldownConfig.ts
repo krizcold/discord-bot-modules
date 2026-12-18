@@ -8,15 +8,11 @@
  */
 
 import {
-  ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
   ContainerBuilder,
   SectionBuilder,
   TextDisplayBuilder,
-  ModalBuilder,
-  TextInputBuilder,
-  TextInputStyle,
   GatewayIntentBits,
 } from 'discord.js';
 import { PanelOptions, PanelContext, PanelResponse } from '@bot/types/panelTypes';
@@ -35,7 +31,8 @@ import {
   updatePanelState,
   getEditingGroupId,
 } from '../utils/pageState';
-import { ResponseGroup, CooldownConfig, usesKeywords, activeKeywords } from '../types/responseManager';
+import { ResponseGroup, CooldownConfig, CooldownTyped, usesKeywords, activeKeywords } from '../types/responseManager';
+import { createCooldownModal, keptLines, readCooldownForm, reloadText } from '../utils/cooldownForm';
 import {
   COOLDOWN_PANEL_ID,
   BTN,
@@ -84,48 +81,7 @@ function formatCooldown(config: CooldownConfig | undefined): string {
   }
 
   const chargesText = config.charges === 0 ? '∞' : config.charges.toString();
-  const reloadText = formatTime(config.reloadSeconds);
-
-  return `\`${chargesText} charges\` \`${reloadText} reload\``;
-}
-
-/**
- * Format seconds to human readable
- */
-function formatTime(seconds: number): string {
-  if (seconds === 0) return '0s';
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 3600) {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
-  }
-  const hours = Math.floor(seconds / 3600);
-  const mins = Math.floor((seconds % 3600) / 60);
-  return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
-}
-
-/**
- * Parse time string to seconds (e.g., "1m", "30s", "1h30m", "90")
- */
-function parseTime(input: string): number {
-  input = input.trim().toLowerCase();
-
-  // If just a number, treat as seconds
-  if (/^\d+$/.test(input)) {
-    return parseInt(input, 10);
-  }
-
-  let totalSeconds = 0;
-  const hourMatch = input.match(/(\d+)\s*h/);
-  const minMatch = input.match(/(\d+)\s*m(?!s)/);
-  const secMatch = input.match(/(\d+)\s*s/);
-
-  if (hourMatch) totalSeconds += parseInt(hourMatch[1], 10) * 3600;
-  if (minMatch) totalSeconds += parseInt(minMatch[1], 10) * 60;
-  if (secMatch) totalSeconds += parseInt(secMatch[1], 10);
-
-  return totalSeconds;
+  return `\`${chargesText} charges\` \`${reloadText(config.reloadSeconds)} reload\``;
 }
 
 /**
@@ -155,7 +111,7 @@ function buildCooldownContainer(
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(`**🔷 Group Cooldown**`),
         new TextDisplayBuilder().setContent(`-# ${formatCooldown(groupCooldown)}`),
-        new TextDisplayBuilder().setContent(`-# *Applies to all triggers from this group*`)
+        new TextDisplayBuilder().setContent(withKept(`-# *Applies to all triggers from this group*`, group.cooldownTyped?.group, groupCooldown))
       )
       .setButtonAccessory(
         new ButtonBuilder()
@@ -177,7 +133,7 @@ function buildCooldownContainer(
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(`**🔹 Per-Keyword Cooldown**`),
         new TextDisplayBuilder().setContent(`-# ${keywordStatusText}`),
-        new TextDisplayBuilder().setContent(`-# *Independent cooldown for each keyword*`)
+        new TextDisplayBuilder().setContent(withKept(`-# *Independent cooldown for each keyword*`, group.cooldownTyped?.keyword, keywordCooldown))
       )
       .setButtonAccessory(
         new ButtonBuilder()
@@ -217,39 +173,8 @@ function buildCooldownResponse(context: PanelContext): PanelResponse {
   return createV2Response([container]);
 }
 
-/**
- * Create cooldown edit modal
- */
-function createCooldownModal(type: 'group' | 'keyword', currentConfig: CooldownConfig | undefined): ModalBuilder {
-  const config = currentConfig || { charges: 0, reloadSeconds: type === 'group' ? 1 : 0 };
-  const title = type === 'group' ? 'Group Cooldown' : 'Per-Keyword Cooldown';
-  const modalId = type === 'group' ? MODAL.GROUP_COOLDOWN : MODAL.KEYWORD_COOLDOWN;
-
-  return new ModalBuilder()
-    .setCustomId(`panel_${COOLDOWN_PANEL_ID}_modal_${modalId}`)
-    .setTitle(title)
-    .addComponents(
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder()
-          .setCustomId('charges')
-          .setLabel('Max Charges (0 = unlimited)')
-          .setStyle(TextInputStyle.Short)
-          .setRequired(true)
-          .setMaxLength(10)
-          .setValue(config.charges.toString())
-          .setPlaceholder('0')
-      ),
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder()
-          .setCustomId('reload')
-          .setLabel('Reload Time (e.g., 30s, 1m, 1h30m)')
-          .setStyle(TextInputStyle.Short)
-          .setRequired(true)
-          .setMaxLength(20)
-          .setValue(formatTime(config.reloadSeconds))
-          .setPlaceholder('1s')
-      )
-    );
+function withKept(line: string, typed: CooldownTyped | undefined, inForce: CooldownConfig): string {
+  return [line, ...keptLines(typed, inForce).map(kept => `-# ${kept}`)].join('\n');
 }
 
 const cooldownConfigPanel: PanelOptions = {
@@ -270,7 +195,7 @@ const cooldownConfigPanel: PanelOptions = {
 
     // Edit group cooldown
     if (buttonId === BTN.EDIT_GROUP_COOLDOWN) {
-      const modal = createCooldownModal('group', group.groupCooldown);
+      const modal = createCooldownModal('group', group.groupCooldown, group.cooldownTyped?.group);
       if (context.interaction && 'showModal' in context.interaction) {
         await context.interaction.showModal(modal);
       }
@@ -279,7 +204,7 @@ const cooldownConfigPanel: PanelOptions = {
 
     // Edit keyword cooldown
     if (buttonId === BTN.EDIT_KEYWORD_COOLDOWN) {
-      const modal = createCooldownModal('keyword', group.keywordCooldown);
+      const modal = createCooldownModal('keyword', group.keywordCooldown, group.cooldownTyped?.keyword);
       if (context.interaction && 'showModal' in context.interaction) {
         await context.interaction.showModal(modal);
       }
@@ -306,32 +231,25 @@ const cooldownConfigPanel: PanelOptions = {
       return buildCooldownResponse(context);
     }
 
-    const chargesInput = interaction.fields.getTextInputValue('charges').trim();
-    const reloadInput = interaction.fields.getTextInputValue('reload').trim();
+    const kind = modalId === MODAL.GROUP_COOLDOWN ? 'group' : modalId === MODAL.KEYWORD_COOLDOWN ? 'keyword' : null;
+    if (!kind) return buildCooldownResponse(context);
 
-    const charges = Math.max(0, parseInt(chargesInput, 10) || 0);
-    const reloadSeconds = Math.max(0, parseTime(reloadInput));
+    const configKey = kind === 'group' ? 'groupCooldown' : 'keywordCooldown';
+    const stored = group[configKey] || { charges: 0, reloadSeconds: kind === 'group' ? 1 : 0 };
+    const sent = readCooldownForm(
+      interaction.fields.getTextInputValue('charges'),
+      interaction.fields.getTextInputValue('reload'),
+      stored,
+    );
+    const updates: Partial<ResponseGroup> = {
+      [configKey]: sent.config,
+      cooldownTyped: { ...group.cooldownTyped, [kind]: sent.typed },
+    };
 
-    const newConfig: CooldownConfig = { charges, reloadSeconds };
-
-    if (modalId === MODAL.GROUP_COOLDOWN) {
-      if (isNew) {
-        updatePanelState(guildId, userId, {
-          pendingGroup: { ...state.pendingGroup, groupCooldown: newConfig }
-        });
-      } else {
-        updateGroup(guildId, (group as ResponseGroup).id, { groupCooldown: newConfig });
-      }
-    }
-
-    if (modalId === MODAL.KEYWORD_COOLDOWN) {
-      if (isNew) {
-        updatePanelState(guildId, userId, {
-          pendingGroup: { ...state.pendingGroup, keywordCooldown: newConfig }
-        });
-      } else {
-        updateGroup(guildId, (group as ResponseGroup).id, { keywordCooldown: newConfig });
-      }
+    if (isNew) {
+      updatePanelState(guildId, userId, { pendingGroup: { ...state.pendingGroup, ...updates } });
+    } else {
+      updateGroup(guildId, (group as ResponseGroup).id, updates);
     }
 
     return buildCooldownResponse(context);

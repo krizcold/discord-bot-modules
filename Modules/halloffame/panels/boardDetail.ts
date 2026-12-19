@@ -18,6 +18,7 @@ import { Board } from '../types';
 import { HOF_PANEL_ID } from '../constants';
 import { getFeaturedCount } from '../manager/boardManager';
 import { formatColor } from '../utils/validationUtils';
+import { switchStyle } from '../utils/buttonStyles';
 
 /**
  * Build the board detail panel response
@@ -142,7 +143,7 @@ export function buildBoardDetailResponse(
   const toggleButton = new ButtonBuilder()
     .setCustomId(`panel_${HOF_PANEL_ID}_btn_toggle_${board.id}`)
     .setLabel(board.enabled ? 'Disable' : 'Enable')
-    .setStyle(board.enabled ? ButtonStyle.Secondary : ButtonStyle.Success);
+    .setStyle(switchStyle(board.enabled));
 
   const deleteButton = new ButtonBuilder()
     .setCustomId(`panel_${HOF_PANEL_ID}_btn_delete_${board.id}`)

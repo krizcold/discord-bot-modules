@@ -21,6 +21,7 @@ import { editedGroup } from '../state';
 import { getMaxGroups } from '../utils/limits';
 import { Actor, resolveActor } from '../utils/actor';
 import { checkDraft, codeSafe, DraftCheck, hasValidAppearance, RoleCheck } from '../utils/problems';
+import { partButton } from '../utils/buttonStyles';
 import {
   PANEL_ID,
   BTN_BACK_LIST,
@@ -167,11 +168,13 @@ export async function buildCreatePanelResponse(
   container.addSeparatorComponents(new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small));
   container.addActionRowComponents(
     new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId(buildButtonId(BTN_ADD_ROLE, pending.id)).setLabel('Add Role').setStyle(ButtonStyle.Primary),
-      new ButtonBuilder()
-        .setCustomId(buildButtonId(BTN_APPEARANCE, pending.id))
-        .setLabel(appearanceValid ? 'Appearance ✓' : 'Appearance ⚠')
-        .setStyle(appearanceValid ? ButtonStyle.Secondary : ButtonStyle.Danger),
+      new ButtonBuilder().setCustomId(buildButtonId(BTN_ADD_ROLE, pending.id)).setLabel('Add Role').setStyle(ButtonStyle.Success),
+      partButton(
+        new ButtonBuilder()
+          .setCustomId(buildButtonId(BTN_APPEARANCE, pending.id))
+          .setLabel(appearanceValid ? 'Appearance ✓' : 'Appearance'),
+        appearanceValid
+      ),
     )
   );
   container.addSeparatorComponents(new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small));
@@ -209,7 +212,7 @@ export async function buildCreatePanelResponse(
       ...(editing
         ? [
             new ButtonBuilder().setCustomId(buildButtonId(BTN_SAVE_EDIT, pending.id)).setLabel('Save + Edit').setStyle(ButtonStyle.Success).setDisabled(locked),
-            new ButtonBuilder().setCustomId(buildButtonId(BTN_PUBLISH, pending.id)).setLabel('Save & Replace').setStyle(ButtonStyle.Primary).setDisabled(locked),
+            new ButtonBuilder().setCustomId(buildButtonId(BTN_PUBLISH, pending.id)).setLabel('Save & Replace').setStyle(ButtonStyle.Success).setDisabled(locked),
           ]
         : [
             new ButtonBuilder().setCustomId(buildButtonId(BTN_PUBLISH, pending.id)).setLabel('Publish').setStyle(ButtonStyle.Success).setDisabled(locked),
@@ -217,7 +220,7 @@ export async function buildCreatePanelResponse(
       new ButtonBuilder().setCustomId(buildButtonId(BTN_BACK_LIST, pending.id)).setLabel('◀ Back').setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId(buildButtonId(BTN_DELETE, pending.id)).setLabel('Delete').setStyle(ButtonStyle.Danger),
       ...(editing
-        ? [new ButtonBuilder().setCustomId(buildButtonId(BTN_DISCARD, pending.id)).setLabel(VIEW_TEXT.discard).setStyle(ButtonStyle.Secondary)]
+        ? [new ButtonBuilder().setCustomId(buildButtonId(BTN_DISCARD, pending.id)).setLabel(VIEW_TEXT.discard).setStyle(ButtonStyle.Danger)]
         : []),
     )
   );

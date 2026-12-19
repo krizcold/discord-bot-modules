@@ -170,7 +170,7 @@ function buildListContainer(
 
   // New group button
   actionButtons.push(
-    createButton(`panel_${LIST_PANEL_ID}_btn_${BTN.NEW}`, '➕ New Group', ButtonStyle.Primary)
+    createButton(`panel_${LIST_PANEL_ID}_btn_${BTN.NEW}`, '➕ New Group', ButtonStyle.Success)
   );
 
   container.addActionRowComponents(createButtonRow(...actionButtons));

@@ -31,6 +31,7 @@ import { buildMainPanelResponse } from './main';
 import { getPageState } from './main/pageState';
 import { getHofConfig } from '../utils/configUtils';
 import { formatColor, parseColor } from '../utils/validationUtils';
+import { partButton } from '../utils/buttonStyles';
 
 // Status emojis
 const STATUS_EMOJI = {
@@ -133,7 +134,7 @@ export function buildBoardCreateResponse(
   const hasName = pending.name && pending.name.trim() !== '';
   const hasEmoji = pending.emojiIdentifier && isValidEmojiFormat(pending.emojiDisplay);
   const hasDest = !!pending.destinationChannelId;
-  const basicComplete = hasName && hasEmoji && hasDest;
+  const basicComplete = isReady;
 
   const container = new ContainerBuilder()
     .setAccentColor(isReady ? V2Colors.success : config.colors.createPanel);
@@ -159,10 +160,12 @@ export function buildBoardCreateResponse(
         `${basicLabel}\nName: ${nameDisplay}\nEmoji: ${emojiDisplay}\nHall of Fame: ${destDisplay}`
       ))
       .setButtonAccessory(
-        new ButtonBuilder()
-          .setCustomId(`panel_${HOF_PANEL_ID}_btn_subpanel_basic`)
-          .setLabel('Configure')
-          .setStyle(ButtonStyle.Secondary)
+        partButton(
+          new ButtonBuilder()
+            .setCustomId(`panel_${HOF_PANEL_ID}_btn_subpanel_basic`)
+            .setLabel('Configure'),
+          !!basicComplete
+        )
       )
   );
 

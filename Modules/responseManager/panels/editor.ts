@@ -49,6 +49,7 @@ import {
 } from '../utils/pageState';
 import { ResponseGroup, MatchMode, ResponseType, usesKeywords, activeKeywords } from '../types/responseManager';
 import { reloadText } from '../utils/cooldownForm';
+import { hasResponse, keywordsButton, partButton } from '../utils/buttonStyles';
 import { formatResponsePreview } from '../utils/responseVariables';
 import {
   EDITOR_PANEL_ID,
@@ -176,10 +177,12 @@ function buildEditorContainer(
         new TextDisplayBuilder().setContent(keywordsDisplay)
       )
       .setButtonAccessory(
-        new ButtonBuilder()
-          .setCustomId(`panel_${EDITOR_PANEL_ID}_btn_${BTN.EDIT_KEYWORDS}`)
-          .setLabel('Edit')
-          .setStyle(ButtonStyle.Secondary)
+        keywordsButton(
+          new ButtonBuilder()
+            .setCustomId(`panel_${EDITOR_PANEL_ID}_btn_${BTN.EDIT_KEYWORDS}`)
+            .setLabel('Edit'),
+          group
+        )
       )
   );
 
@@ -199,7 +202,7 @@ function buildEditorContainer(
         new ButtonBuilder()
           .setCustomId(`panel_${EDITOR_PANEL_ID}_btn_${BTN.EDIT_CHANNELS}`)
           .setLabel('Clear')
-          .setStyle(ButtonStyle.Secondary)
+          .setStyle(ButtonStyle.Danger)
           .setDisabled(!hasChannels)
       )
   );
@@ -233,10 +236,12 @@ function buildEditorContainer(
         new TextDisplayBuilder().setContent(responsePreview)
       )
       .setButtonAccessory(
-        new ButtonBuilder()
-          .setCustomId(`panel_${EDITOR_PANEL_ID}_btn_${BTN.CONFIG_RESPONSE}`)
-          .setLabel('Configure')
-          .setStyle(ButtonStyle.Primary)
+        partButton(
+          new ButtonBuilder()
+            .setCustomId(`panel_${EDITOR_PANEL_ID}_btn_${BTN.CONFIG_RESPONSE}`)
+            .setLabel('Configure'),
+          hasResponse(group)
+        )
       )
   );
 

@@ -117,7 +117,7 @@ function buildCooldownContainer(
         new ButtonBuilder()
           .setCustomId(`panel_${COOLDOWN_PANEL_ID}_btn_${BTN.EDIT_GROUP_COOLDOWN}`)
           .setLabel('Edit')
-          .setStyle(ButtonStyle.Primary)
+          .setStyle(ButtonStyle.Secondary)
       )
   );
 

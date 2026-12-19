@@ -126,7 +126,7 @@ test('E3. a text that fits as typed and is too long once its emojis are shown ke
     assert.ok(textsOf(pressed).includes('Nothing was published'), textsOf(pressed));
     assert.equal(storedDrafts().length, 1);
     const appearanceButton = buttonsOf(shown).find(button => button.label.startsWith('Appearance'));
-    assert.equal(appearanceButton?.label, 'Appearance ⚠', `${entry.mode}: the Appearance field has no warning`);
+    assert.equal(appearanceButton?.label, 'Appearance', `${entry.mode}: the Appearance field has no warning`);
   }
 });
 

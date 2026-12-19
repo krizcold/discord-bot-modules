@@ -304,7 +304,7 @@ async function buildListContainer(
 
   // New group button (disabled if at limit)
   actionButtons.push(
-    createButton(`panel_${LIST_PANEL_ID}_btn_${BTN_LIST_NEW}`, '+ New Group', ButtonStyle.Primary)
+    createButton(`panel_${LIST_PANEL_ID}_btn_${BTN_LIST_NEW}`, '+ New Group', ButtonStyle.Success)
       .setDisabled(atLimit || draftsFull)
   );
 

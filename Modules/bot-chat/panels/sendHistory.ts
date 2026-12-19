@@ -214,6 +214,13 @@ function createListConfig(context: PanelContext): ListConfig<SentMessageRecord> 
   };
 }
 
+export function refreshButton(): ButtonBuilder {
+  return new ButtonBuilder()
+    .setCustomId(`panel_${PANEL_ID}_btn_refresh`)
+    .setLabel('Refresh')
+    .setStyle(ButtonStyle.Secondary);
+}
+
 /**
  * Adjust current page after deletion if needed
  */
@@ -540,10 +547,7 @@ function initializeHandlers(client: Client): void {
       );
       container.addActionRowComponents(
         new ActionRowBuilder<ButtonBuilder>().addComponents(
-          new ButtonBuilder()
-            .setCustomId(`panel_${PANEL_ID}_btn_refresh`)
-            .setLabel('Refresh')
-            .setStyle(ButtonStyle.Primary),
+          refreshButton(),
           new ButtonBuilder()
             .setCustomId(CLEAR_ALL_BTN_ID)
             .setLabel('Clear All')
@@ -610,10 +614,7 @@ async function buildHistoryContainer(context: PanelContext, state: PanelState): 
   // Action buttons
   container.addActionRowComponents(
     new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`panel_${PANEL_ID}_btn_refresh`)
-        .setLabel('Refresh')
-        .setStyle(ButtonStyle.Primary),
+      refreshButton(),
       new ButtonBuilder()
         .setCustomId(CLEAR_ALL_BTN_ID)
         .setLabel('Clear All')

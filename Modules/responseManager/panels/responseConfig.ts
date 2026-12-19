@@ -160,7 +160,7 @@ function buildResponseConfigContainer(context: PanelContext, group: ResponseGrou
         new ButtonBuilder()
           .setCustomId(`panel_${RESPONSE_CONFIG_PANEL_ID}_btn_${BTN.ADD_RESPONSE}`)
           .setLabel('Add')
-          .setStyle(ButtonStyle.Primary)
+          .setStyle(ButtonStyle.Success)
           .setDisabled(totalLength >= maxLength)
       )
   );

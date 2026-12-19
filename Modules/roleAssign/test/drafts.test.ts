@@ -196,7 +196,7 @@ test('D4b. Discard removes only the draft; saving or deleting the group removes 
   assert.ok(!('full' in result));
   await setEmbed(result.pending.id, 'Other');
   const changeView = await view(result.pending.id);
-  assert.equal(styleOf(changeView, VIEW_TEXT.discard), 2);
+  assert.equal(styleOf(changeView, VIEW_TEXT.discard), 4);
   const discarded = await press(changeView, VIEW_TEXT.discard);
   assert.ok(textsOf(discarded).includes('## Role Assignment Groups'));
   assert.equal(storedDrafts().length, 0);

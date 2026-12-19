@@ -31,10 +31,12 @@ import {
   buildPaginationButtonId,
   parsePaginationButtonId,
   parseDetailButtonId,
+  DETAIL_BTN_UNCLAIMED,
 } from '../../constants';
 import { buildCreatePanelResponse } from '../create';
 import { buildDetailPanelResponse } from '../detail';
-import { buildPrizeResultsResponse, buildPrizeManagerResponse } from '../prizeManager';
+import { buildPrizeResultsResponse, buildPrizeManagerResponse, buildUnclaimedForm, parseUnclaimedFormId, unclaimedPrizeMessages } from '../prizeManager';
+import { DISCORD_EPHEMERAL_FLAG } from '@bot/constants';
 import { handleCreatePanelButton, handleCreatePanelModal, handleCreatePanelDropdown } from '../createPanel';
 import { createLogger } from '@internal/utils/logger';
 
@@ -78,6 +80,38 @@ function buildErrorResponse(
   }
 
   return createV2Response([container]);
+}
+
+type PrivateReplier = {
+  deferred?: boolean;
+  replied?: boolean;
+  reply(payload: { content: string; flags: number }): Promise<unknown>;
+  followUp(payload: { content: string; flags: number }): Promise<unknown>;
+};
+
+/**
+ * The prizes of an ended giveaway that have no winner, to the person who pressed the button only: on Discord as private
+ * messages, in the web UI as a pop-up, since a panel the web UI draws goes to everyone watching it.
+ */
+async function showUnclaimedPrizes(context: PanelContext, giveawayId: string, returnPage: number): Promise<PanelResponse> {
+  const giveaway = giveawayManager.getGiveaway(giveawayId, context.guildId!);
+  if (!giveaway) return buildErrorResponse('Giveaway not found. It may have been deleted.');
+  if (!giveaway.ended) return buildPrizeResultsResponse(context, giveawayId, 0, returnPage);
+
+  if (context.accessMethod === 'web_ui') {
+    const interaction = context.interaction as { showModal?: (modal: unknown) => Promise<unknown> } | null;
+    if (interaction?.showModal) await interaction.showModal(buildUnclaimedForm(giveaway, returnPage));
+    return null as any;
+  }
+
+  const interaction = context.interaction as unknown as PrivateReplier | null;
+  if (!interaction?.reply) return buildPrizeResultsResponse(context, giveawayId, 0, returnPage);
+  for (const content of unclaimedPrizeMessages(giveaway)) {
+    const payload = { content, flags: DISCORD_EPHEMERAL_FLAG };
+    if (interaction.deferred || interaction.replied) await interaction.followUp(payload);
+    else await interaction.reply(payload);
+  }
+  return null as any;
 }
 
 /**
@@ -429,6 +463,9 @@ const giveawayMainPanel: PanelOptions = {
         }
         return buildErrorResponse('No prizes configured for this giveaway.');
       }
+      if (detailParsed.action === DETAIL_BTN_UNCLAIMED) {
+        return showUnclaimedPrizes(context, detailParsed.giveawayId, detailParsed.page || 0);
+      }
     }
 
     // Handle detail_ prefixed buttons (alternative format)
@@ -464,6 +501,7 @@ const giveawayMainPanel: PanelOptions = {
           }
           return buildErrorResponse('No prizes configured for this giveaway.');
         }
+        if (action === DETAIL_BTN_UNCLAIMED) return showUnclaimedPrizes(context, giveawayId, page);
       }
     }
 
@@ -515,6 +553,9 @@ const giveawayMainPanel: PanelOptions = {
     if (!context.guildId) {
       return buildErrorResponse('This panel can only be used in a server.');
     }
+
+    const unclaimed = parseUnclaimedFormId(modalId);
+    if (unclaimed) return buildPrizeResultsResponse(context, unclaimed.giveawayId, 0, unclaimed.returnPage);
 
     // Delegate to createPanel modal handler
     return handleCreatePanelModal(context, modalId);

@@ -14,6 +14,7 @@ import {
 } from 'discord.js';
 import { buildGwModalId } from '../../constants';
 import { setOnePrize } from '../../form/apply';
+import { LIMIT } from '../../form/texts';
 import { getPendingGiveaway, updatePendingGiveaway } from '../../state';
 import { buildPrizeManagerResponse } from '../../panels/prizeManager';
 import { PanelContext } from '@bot/types/panelTypes';
@@ -34,7 +35,7 @@ export function createSinglePrizeModal(pendingId: string, prizeIndex: number, cu
     .setCustomId('prize')
     .setLabel('Prize (will be hidden with spoiler)')
     .setStyle(TextInputStyle.Paragraph)
-    .setMaxLength(500)
+    .setMaxLength(Math.min(4000, Math.max(LIMIT.prize, currentValue?.length ?? 0)))
     .setRequired(true)
     .setPlaceholder('e.g., Steam Key: XXXXX-XXXXX-XXXXX');
 

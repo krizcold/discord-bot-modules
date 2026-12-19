@@ -1,4 +1,5 @@
 import { Giveaway } from '@bot/types/commandTypes';
+import type { GiveawayRecord } from '../../types';
 import { loadModuleData, saveModuleData } from '@internal/utils/dataManager';
 import { giveawaysCache, cacheLoaded, activeTimers } from '../cache';
 import { createLogger } from '@internal/utils/logger';
@@ -35,7 +36,7 @@ function saveGiveaways(guildId: string): boolean {
   return giveawayStore.save(guildId, giveaways);
 }
 
-export function addGiveaway(giveawayData: Giveaway, guildId: string): Giveaway | null {
+export function addGiveaway(giveawayData: GiveawayRecord, guildId: string): GiveawayRecord | null {
   const giveaways = loadGiveaways(guildId);
 
   if (giveaways.some(g => g.id === giveawayData.id)) {
@@ -58,12 +59,12 @@ export function addGiveaway(giveawayData: Giveaway, guildId: string): Giveaway |
   return giveawayData;
 }
 
-export function getGiveaway(giveawayId: string, guildId: string): Giveaway | undefined {
+export function getGiveaway(giveawayId: string, guildId: string): GiveawayRecord | undefined {
   const giveaways = loadGiveaways(guildId);
   return giveaways.find(g => g.id === giveawayId);
 }
 
-export function updateGiveaway(giveawayId: string, updatedData: Partial<Giveaway>, guildId: string): boolean {
+export function updateGiveaway(giveawayId: string, updatedData: Partial<GiveawayRecord>, guildId: string): boolean {
   const giveaways = loadGiveaways(guildId);
 
   const index = giveaways.findIndex(g => g.id === giveawayId);

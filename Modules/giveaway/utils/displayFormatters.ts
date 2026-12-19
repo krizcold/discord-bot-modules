@@ -46,12 +46,12 @@ export function getModeDisplay(entryMode: 'button' | 'reaction' | 'trivia' | 'co
 export function getPrizeDisplay(prizes: string[], winnerCount: number): string {
   const configuredCount = prizes.filter(p => p && p.trim()).length;
 
-  // Multi-prize mode (2+ winners)
-  if (winnerCount > 1) {
+  // Multi-prize mode (2+ winners, or more prizes than winners)
+  if (winnerCount > 1 || configuredCount > winnerCount) {
     if (configuredCount === 0) {
       return `\u274C 0/${winnerCount} prizes`;
     }
-    if (configuredCount === winnerCount) {
+    if (configuredCount >= winnerCount) {
       return `\u2705 ${configuredCount}/${winnerCount} prizes`;
     }
     return `\u26A0\uFE0F ${configuredCount}/${winnerCount} prizes`;

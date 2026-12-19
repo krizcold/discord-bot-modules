@@ -22,6 +22,8 @@ import {
 } from 'discord.js';
 import { Giveaway } from '@bot/types/commandTypes';
 import { getConfigColor, getConfigLabel } from './configUtils';
+import { GiveawayRecord } from '../types';
+import { prizeWinnersOf } from '../manager/prizes';
 import {
   GW_ENTER_BTN_PREFIX,
   GW_TRIVIA_ANSWER_BTN_PREFIX,
@@ -187,7 +189,7 @@ export function buildGiveawayAnnouncementV2(
  * @returns V2 container with claim button
  */
 export function buildGiveawayEndedV2(
-  giveaway: Giveaway,
+  giveaway: GiveawayRecord,
   winners: User[],
   isCompetition: boolean
 ): { container: ContainerBuilder; components: ActionRowBuilder<ButtonBuilder>[] } {
@@ -214,8 +216,10 @@ export function buildGiveawayEndedV2(
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(`🎊 **Congratulations** ${winnerMentions}!`)
     );
+    const owners = prizeWinnersOf(giveaway);
+    const several = winners.some(w => owners.filter(owner => owner === w.id).length > 1);
     container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent('Click the button below to claim your prize.')
+      new TextDisplayBuilder().setContent(several ? 'Click the button below to claim your prizes.' : 'Click the button below to claim your prize.')
     );
 
     container.addSeparatorComponents(

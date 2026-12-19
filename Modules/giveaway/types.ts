@@ -27,6 +27,17 @@ export interface StoredPendingGiveaway extends PendingGiveawayData {
   liveLeaderboard?: boolean;
   /** Each field a form refused, with what was typed (shown again when the form opens) and why. */
   refused?: Partial<Record<FormField, RefusedField>>;
+  extraPrizes?: ExtraPrizes;
+}
+
+/** What happens to a prize without a winner of its own; absent reads as 'unclaimed'. */
+export type ExtraPrizes = 'unclaimed' | 'shared';
+
+/** A started giveaway as this module stores it. */
+export interface GiveawayRecord extends Giveaway {
+  extraPrizes?: ExtraPrizes;
+  /** The winner of each prize, by its place in prizes; null for a prize without a winner. Set when it ends. */
+  prizeWinners?: Array<string | null>;
 }
 
 export type FormField = 'title' | 'duration' | 'winners' | 'mode' | 'prize' | 'question' | 'answer' | 'attempts' | 'emoji' | 'settings' | 'qa';

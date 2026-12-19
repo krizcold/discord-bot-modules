@@ -58,7 +58,7 @@ test('discord.js reads the button-mode Edit All (labels, a radio group) and the 
   );
   assert.equal(sent.edits.length, 1);
   assert.equal(sent.replies.length, 0);
-  assert.match(JSON.stringify(sent.edits[0]), /Draft: missing Prize \(2 set for 1 winner\), Q&A/);
+  assert.match(JSON.stringify(sent.edits[0]), /Draft: missing Q&A\\nℹ️ 1 prize more than winners: it stays unclaimed/);
   assert.deepEqual(partsOf(openForm(after, 'setup', false)).map(part => part[2]), ['title', 'settings', 'mode', 'qa', 'prize']);
 });
 
@@ -191,16 +191,16 @@ test('the Prize button reads its text box like Edit All: one prize per line what
   assert.deepEqual([stored()!.prizes, stored()!.refused], [['a', 'b', 'c', 'd'], undefined]);
 });
 
-test('one winner and two prize lines: two prizes stored, 2/1 on the button with the warning, named in the status, Start off; one line fixes it', async () => {
+test('one winner and two prize lines: two prizes stored, ready, and the status says the extra one stays unclaimed; one line drops the line', async () => {
   resetDrafts({ title: 'Nitro', winnerCount: 1 });
   await send('prize', [text('prize', 'One\nprize')]);
   assert.deepEqual(stored()!.prizes, ['One', 'prize']);
   assert.equal(stored()!.refused, undefined);
-  assert.match(statusText(stored()!), /Draft: missing Prize \(2 set for 1 winner\)/);
-  assert.equal(isReadyToStart(stored()!), false);
+  assert.deepEqual(statusText(stored()!).split('\n'), ['🟡 Ready to start', 'ℹ️ 1 prize more than winners: it stays unclaimed, and Prize Results keeps it for you to use again.']);
+  assert.equal(isReadyToStart(stored()!), true);
   await send('prize', [text('prize', 'One')]);
   assert.deepEqual(stored()!.prizes, ['One']);
-  assert.equal(isReadyToStart(stored()!), true);
+  assert.equal(statusText(stored()!), '🟡 Ready to start');
 });
 
 test('a present prize of several lines is kept when the prize field is sent empty', async () => {
@@ -211,15 +211,15 @@ test('a present prize of several lines is kept when the prize field is sent empt
   assert.deepEqual(stored()!.prizes, ['Line one\nline two', 'B']);
 });
 
-test('lowering the winners below the prizes keeps every prize, and the draft names the extra ones until they go', async () => {
+test('lowering the winners below the prizes keeps every prize, and the draft counts the extra ones until they go', async () => {
   resetDrafts({ title: 'Codes', winnerCount: 3, prizes: ['A', 'B', 'C'] });
   const prefill = String(value(stored()!, 'setup', 4));
   assert.equal(prefill, 'A\nB\nC');
   await send('setup', buttonForm({ title: 'Codes', winners: '2', prize: prefill }));
   assert.deepEqual([stored()!.winnerCount, stored()!.prizes, stored()!.refused], [2, ['A', 'B', 'C'], undefined]);
-  assert.match(statusText(stored()!), /Prize \(3 set for 2 winners\)/);
+  assert.match(statusText(stored()!), /^🟡 Ready to start\nℹ️ 1 prize more than winners/);
   await send('setup', buttonForm({ title: 'Codes', winners: '1', prize: 'A\r\nB\r\nC' }));
-  assert.match(statusText(stored()!), /Prize \(3 set for 1 winner\)/);
+  assert.match(statusText(stored()!), /ℹ️ 2 prizes more than winners: they stay unclaimed/);
   assert.deepEqual(stored()!.prizes, ['A', 'B', 'C']);
   await send('prize', [text('prize', 'A')]);
   assert.deepEqual([stored()!.prizes, stored()!.refused], [['A'], undefined]);

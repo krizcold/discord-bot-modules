@@ -12,8 +12,9 @@ import {
   ButtonInteraction,
 } from 'discord.js';
 import { PanelContext, PanelResponse } from '@bot/types/panelTypes';
-import { StoredPendingGiveaway, isSendableChannel } from '../types';
+import { ExtraPrizes, GiveawayRecord, StoredPendingGiveaway, isSendableChannel } from '../types';
 import { Giveaway } from '@bot/types/commandTypes';
+import { extraPrizesOf } from '../manager/prizes';
 import { createV2Response, V2Colors } from '@internal/utils/panel/v2';
 import { closePanelWithSuccess } from '@internal/utils/panel/panelResponseUtils';
 import * as giveawayManager from '../manager/giveawayManager';
@@ -25,8 +26,8 @@ import {
   isUntouchedDraft,
 } from '../state';
 import { buildCreatePanelResponse } from './create';
-import { isReadyToStart } from '../form/status';
-import { PANEL_TEXT } from '../form/texts';
+import { isReadyToStart, prizesToStart } from '../form/status';
+import { EXTRA_PRIZE_CHOICES, PANEL_TEXT } from '../form/texts';
 import { buildMainPanelResponse } from './main';
 import { buildPrizeManagerResponse } from './prizeManager';
 import {
@@ -129,9 +130,9 @@ async function postGiveaway(
   // Create the giveaway object
   const actualEndTime = Date.now() + (pending.durationMs || 3600000);
   const winnerCount = pending.winnerCount || 1;
-  const prizes: string[] = (pending.prizes || []).slice(0, winnerCount);
+  const prizes = prizesToStart(pending);
 
-  const giveaway: Giveaway = {
+  const giveaway: GiveawayRecord = {
     guildId,
     channelId: channel.id,
     messageId: '', // Will be set after sending
@@ -157,6 +158,7 @@ async function postGiveaway(
     scheduledStartTime: undefined,
     liveLeaderboard: pending.liveLeaderboard,
     competitionPlacements: pending.entryMode === 'competition' ? {} : undefined,
+    extraPrizes: extraPrizesOf(pending),
   };
 
   // Get the user from interaction (Discord) or fetch by creatorId (Web-UI)
@@ -336,6 +338,14 @@ async function handleCreateAction(
   // Handle prizes button (navigate to Prize Manager for multi-winner)
   if (action === PRIZE_PANEL_PREFIX) {
     return buildPrizeManagerResponse(context, pendingId, 0);
+  }
+
+  // The Prize Manager's choice for prizes without a winner: extra_{value}_{page}
+  const extra = /^extra_([a-z]+)_(\d+)$/.exec(action);
+  if (extra) {
+    const choice = EXTRA_PRIZE_CHOICES.find(entry => entry.value === extra[1]);
+    if (choice) updatePendingGiveaway(guildId, pendingId, { extraPrizes: choice.value as ExtraPrizes });
+    return buildPrizeManagerResponse(context, pendingId, Number(extra[2]));
   }
 
   // Handle back from Prize Manager

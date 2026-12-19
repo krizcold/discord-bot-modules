@@ -1,5 +1,5 @@
 import { formatDuration } from '@internal/utils/duration';
-import { FormField } from '../types';
+import { ExtraPrizes, FormField } from '../types';
 
 export type EntryMode = 'button' | 'reaction' | 'trivia' | 'competition';
 
@@ -96,13 +96,23 @@ export const PANEL_TEXT = {
   prizeListIcon: '📋',
   ready: 'Ready to start',
   missing: (items: string[]) => `Draft: missing ${items.join(', ')}`,
-  prizeCount: (set: number, winners: number) => (set > winners
-    ? `Prize (${set} set for ${winners} ${winners === 1 ? 'winner' : 'winners'})`
-    : `Prize (${set} of ${winners} set)`),
+  prizeCount: (set: number, winners: number) => `Prize (${set} of ${winners} set)`,
+  extraPrizes: (count: number, mode: ExtraPrizes) => {
+    const head = count === 1 ? '1 prize more than winners: it' : `${count} prizes more than winners: they`;
+    if (mode === 'shared') return `${head} ${count === 1 ? 'goes' : 'go'} to the winners in order, one each.`;
+    return `${head} ${count === 1 ? 'stays' : 'stay'} unclaimed, and Prize Results keeps ${count === 1 ? 'it' : 'them'} for you to use again.`;
+  },
+  extraHeading: '**Prizes without a winner**',
   fixHint: '-# Press the field or Set Up to fix it: the form keeps what you typed.',
   starting: 'This giveaway is already being started.',
   notPosted: (why: string) => `The giveaway was not posted: ${why} It is still a draft.`,
 };
+
+/** The two answers to what happens to a prize without a winner of its own: too many prizes, or too few winners. */
+export const EXTRA_PRIZE_CHOICES: Array<{ value: ExtraPrizes; label: string; emoji: string; description: string }> = [
+  { value: 'unclaimed', label: 'Keep Unclaimed', emoji: '📦', description: 'A prize without a winner stays unclaimed: Prize Results keeps it for you to use again.' },
+  { value: 'shared', label: 'Share Among Winners', emoji: '🔁', description: 'A prize without a winner goes to the winners in order, one each, starting again from the first.' },
+];
 
 export const NAMES: Record<FormField, string> = {
   title: 'Title',

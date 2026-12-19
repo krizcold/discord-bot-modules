@@ -107,11 +107,12 @@ test('Back keeps a draft that holds anything typed, and drops only one that is e
   assert.equal(stored(), undefined);
 });
 
-test('the Prize Manager shows prizes past the winner count, marked, under a header worded as the panel', () => {
+test('the Prize Manager shows prizes past the winner count, marked as extra, with the information line of the panel', () => {
   resetDrafts({ title: 'Codes', winnerCount: 2, prizes: ['A', 'B', 'C'] });
   const shown = textsOf(buildPrizeManagerResponse(context(), ID, 0));
-  assert.ok(shown.includes('**Prize (3 set for 2 winners)**'), shown);
-  assert.ok(shown.includes('**3.** ||C|| ⚠️ *over the 2 winners*'), shown);
+  assert.ok(shown.includes('ℹ️ 1 prize more than winners: it stays unclaimed'), shown);
+  assert.ok(shown.includes('**3.** ||C|| *(extra)*'), shown);
+  assert.ok(!shown.includes('⚠️'), shown);
   assert.ok(!shown.includes('-1'), shown);
   assert.ok(shown.includes('-# 3 prizes set for 2 winners'), shown);
 });

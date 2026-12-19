@@ -18,6 +18,8 @@ import {
   buildGiveawayCancelledV2,
 } from '../../utils/embedBuilder';
 import { Giveaway } from '@bot/types/commandTypes';
+import { GiveawayRecord } from '../../types';
+import { assignPrizes, extraPrizesOf } from '../prizes';
 
 /**
  * Fisher-Yates shuffle algorithm - produces uniformly random results
@@ -132,59 +134,40 @@ export async function processEndedGiveaway(client: Client, giveawayId: string, g
   const participants = await syncReactionParticipants(client, giveaway);
 
   const isCompetition = giveaway.entryMode === 'competition';
-  let winners: User[] = [];
-  const prizeAssignments: Record<string, string> = {};
+  const winners: User[] = [];
 
+  // Competition winners stand in the order they answered; the others are drawn in a random order, which also makes
+  // the prize of each place random
+  let placedIds: Array<[string, number]> = [];
   if (isCompetition && giveaway.competitionPlacements) {
-    // Competition mode: winners are already determined by placement order
-    const sortedPlacements = Object.entries(giveaway.competitionPlacements)
-      .sort(([, a], [, b]) => a - b); // Sort by placement (0 = 1st, 1 = 2nd, etc.)
-
-    for (const [userId, placement] of sortedPlacements) {
-      try {
-        const user = await client.users.fetch(userId);
-        winners.push(user);
-
-        // Assign prize based on placement (prizes are in order for competition)
-        const winnerPrize = giveaway.prizes[placement];
-        if (winnerPrize) {
-          prizeAssignments[userId] = winnerPrize;
-        }
-      } catch (e) {
-        logger.error(`Failed to fetch competition winner user ${userId} for giveaway ${giveawayId}:`, e);
-      }
-    }
+    placedIds = Object.entries(giveaway.competitionPlacements).sort(([, a], [, b]) => a - b);
   } else if (participants.length > 0) {
-    // Non-competition modes: randomly select winners
-    const shuffled = shuffleArray(participants);
-    const winnerIds = shuffled.slice(0, giveaway.winnerCount);
+    placedIds = shuffleArray(participants).slice(0, giveaway.winnerCount).map(userId => [userId, -1]);
+  }
 
-    // Shuffle prizes for random assignment
-    const prizesToAssign = shuffleArray(giveaway.prizes);
-
-    for (let i = 0; i < winnerIds.length; i++) {
-      const id = winnerIds[i];
-      try {
-        const user = await client.users.fetch(id);
-        winners.push(user);
-
-        // Assign prize to this winner
-        const winnerPrize = prizesToAssign[i];
-        if (winnerPrize) {
-          prizeAssignments[id] = winnerPrize;
-        }
-      } catch (e) {
-        logger.error(`Failed to fetch winner user ${id} for giveaway ${giveawayId}:`, e);
-      }
+  // A competition prize follows the stored placement, so a winner who cannot be fetched leaves their place empty
+  const places: Array<string | null> = [];
+  for (const [userId, placement] of placedIds) {
+    try {
+      const user = await client.users.fetch(userId);
+      winners.push(user);
+      if (placement >= 0) places[placement] = user.id;
+      else places.push(user.id);
+    } catch (e) {
+      logger.error(`Failed to fetch winner user ${userId} for giveaway ${giveawayId}:`, e);
     }
   }
 
+  const winnerIds = winners.map(w => w.id);
+  const prizeWinners = assignPrizes(giveaway.prizes.length, Array.from(places, id => id ?? null), extraPrizesOf(giveaway));
+
   updateGiveaway(giveawayId, {
     ended: true,
-    winners: winners.map(w => w.id),
+    winners: winnerIds,
     cancelled: false,
-    prizeAssignments,
+    prizeWinners,
   }, guildId);
+  const ended: GiveawayRecord = { ...giveaway, ended: true, winners: winnerIds, prizeWinners };
   activeTimers.delete(giveawayId);
 
   try {
@@ -199,7 +182,7 @@ export async function processEndedGiveaway(client: Client, giveawayId: string, g
       }
 
       // Build V2 result container (mentions in TextDisplay WILL ping users!)
-      const { container, components } = buildGiveawayEndedV2(giveaway, winners, isCompetition);
+      const { container, components } = buildGiveawayEndedV2(ended, winners, isCompetition);
 
       // Send result message with V2 flag
       const resultMessage = await channel.send({

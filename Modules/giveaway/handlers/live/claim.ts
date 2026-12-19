@@ -6,6 +6,21 @@
 import { Client, ButtonInteraction, PermissionsBitField } from 'discord.js';
 import * as giveawayManager from '../../manager/giveawayManager';
 import { DISCORD_EPHEMERAL_FLAG } from '@bot/constants';
+import { chunkLines, listLines, prizeLines, prizesOfWinner } from '../../manager/prizes';
+
+/** The most characters Discord takes in a plain message. */
+const MESSAGE_LIMIT = 2000;
+
+function numberedPrizes(prizes: string[]): string[] {
+  return prizeLines(prizes.map((prize, index) => ({ number: index + 1, prize })), MESSAGE_LIMIT);
+}
+
+/** Lines sent privately in as few messages as Discord's limit allows: the reply, then follow-ups. */
+async function replyInParts(interaction: ButtonInteraction, lines: string[]): Promise<void> {
+  const [first, ...rest] = chunkLines(lines, MESSAGE_LIMIT);
+  await interaction.reply({ content: first, flags: DISCORD_EPHEMERAL_FLAG });
+  for (const content of rest) await interaction.followUp({ content, flags: DISCORD_EPHEMERAL_FLAG });
+}
 
 /**
  * Handle gw_claim_prize_btn_* button clicks - claim prize for winners
@@ -40,11 +55,7 @@ export async function handleClaimPrizeButton(client: Client, interaction: Button
     // Check if already claimed
     const alreadyClaimed = giveaway.claimedPrizes?.includes(interaction.user.id);
 
-    // Get this winner's specific prize from prizeAssignments, or fallback to prizes array
-    const winnerIndex = giveaway.winners.indexOf(interaction.user.id);
-    const myPrize = giveaway.prizeAssignments?.[interaction.user.id]
-      || giveaway.prizes[winnerIndex]
-      || 'Prize not available';
+    const myPrizes = prizesOfWinner(giveaway, interaction.user.id);
 
     // Mark as claimed if not already
     if (!alreadyClaimed) {
@@ -53,21 +64,20 @@ export async function handleClaimPrizeButton(client: Client, interaction: Button
     }
 
     const claimStatus = alreadyClaimed ? ' (previously claimed)' : '';
-    await interaction.reply({ content: `🎁 Congratulations! Your prize is: ||${myPrize}||${claimStatus}`, flags: DISCORD_EPHEMERAL_FLAG });
+    const single = `🎁 Congratulations! Your prize is: ||${myPrizes[0] ?? 'Prize not available'}||${claimStatus}`;
+    if (myPrizes.length <= 1 && single.length <= MESSAGE_LIMIT) {
+      await interaction.reply({ content: single, flags: DISCORD_EPHEMERAL_FLAG });
+      return;
+    }
+    const head = myPrizes.length === 1 ? `🎁 Congratulations! Your prize is${claimStatus}:` : `🎁 Congratulations! You won ${myPrizes.length} prizes${claimStatus}:`;
+    await replyInParts(interaction, [head, ...numberedPrizes(myPrizes)]);
   } else if (isAdmin || isCreator) {
-    // For admins, show all prizes
-    const prizeInfo = giveaway.prizes.length > 0
-      ? `||${giveaway.prizes.join(', ')}||`
-      : 'No prizes set';
-
-    const winnersText = giveaway.winners.length > 0
-      ? giveaway.winners.map((id: string) => `<@${id}>`).join(', ')
-      : 'None';
-
-    await interaction.reply({
-      content: `You didn't win this one. As an admin/creator, you can see the prize details: ${prizeInfo}. Winners: ${winnersText}.`,
-      flags: DISCORD_EPHEMERAL_FLAG
-    });
+    const winners = giveaway.winners.map((id: string) => `<@${id}>`);
+    await replyInParts(interaction, [
+      giveaway.prizes.length > 0 ? `You didn't win this one. As an admin or the creator, you can see the prizes (${giveaway.prizes.length}):` : `You didn't win this one. No prizes are set.`,
+      ...numberedPrizes(giveaway.prizes),
+      ...(winners.length > 0 ? listLines('Winners:', winners, MESSAGE_LIMIT) : ['Winners: none']),
+    ]);
   } else {
     await interaction.reply({ content: "Nice try! But you are not a winner of this giveaway... Maybe next time!", flags: DISCORD_EPHEMERAL_FLAG });
   }

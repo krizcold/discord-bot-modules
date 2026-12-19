@@ -7,8 +7,12 @@ import { ButtonInteraction, Client, MessageFlags } from 'discord.js';
 import { parseCheckPrizeButtonId } from '../../constants';
 import { getPendingGiveaway } from '../../state';
 import { createLogger } from '@internal/utils/logger';
+import { chunkLines, prizeLines, splitText } from '../../manager/prizes';
 
 const logger = createLogger('Giveaway');
+
+/** The most characters Discord takes in a plain message. */
+const MESSAGE_LIMIT = 2000;
 
 /**
  * Handle gw_check_prize_* button clicks - show prize as ephemeral spoilered message
@@ -37,36 +41,24 @@ export async function handleCheckPrizeButton(
   }
 
   const winnerCount = pending.winnerCount || 1;
+  const prizes = pending.prizes || [];
+  let lines: string[];
 
-  // Multi-prize giveaway: show all prizes
-  if (winnerCount > 1) {
-    const prizes = pending.prizes || [];
-    const lines: string[] = [];
-
-    for (let i = 0; i < winnerCount; i++) {
+  if (winnerCount > 1 || prizes.length > 1) {
+    lines = [];
+    for (let i = 0; i < Math.max(winnerCount, prizes.length); i++) {
       const prize = prizes[i];
-      if (prize && prize.trim()) {
-        lines.push(`**${i + 1}.** ||${prize}||`);
-      } else {
-        lines.push(`**${i + 1}.** *Not set*`);
-      }
+      if (prize && prize.trim()) lines.push(...prizeLines([{ number: i + 1, prize }], MESSAGE_LIMIT));
+      else if (i < winnerCount) lines.push(`**${i + 1}.** *Not set*`);
     }
-
-    await interaction.reply({
-      content: lines.join('\n'),
-      flags: MessageFlags.Ephemeral,
-    });
-    return;
+  } else {
+    const singlePrize = prizes[0];
+    lines = singlePrize && singlePrize.trim()
+      ? splitText(singlePrize, MESSAGE_LIMIT - 4).map(piece => `||${piece}||`)
+      : ['*No prize set*'];
   }
 
-  // Single prize mode
-  const singlePrize = pending.prizes?.[0];
-  const prizeText = singlePrize && singlePrize.trim()
-    ? `||${singlePrize}||`
-    : '*No prize set*';
-
-  await interaction.reply({
-    content: prizeText,
-    flags: MessageFlags.Ephemeral,
-  });
+  const [first, ...rest] = chunkLines(lines, MESSAGE_LIMIT);
+  await interaction.reply({ content: first, flags: MessageFlags.Ephemeral });
+  for (const content of rest) await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
 }

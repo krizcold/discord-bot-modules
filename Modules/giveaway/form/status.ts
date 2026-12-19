@@ -1,6 +1,7 @@
 import { isValidEmojiFormat } from '@internal/utils/emojiHandler';
 import { FormField, StoredPendingGiveaway } from '../types';
 import { FORM_TEXT, LIMIT, NAMES, PANEL_TEXT, REFUSAL } from './texts';
+import { extraPrizesOf } from '../manager/prizes';
 
 const UNTITLED = 'Untitled Giveaway';
 
@@ -14,12 +15,26 @@ export function setPrizeCount(pending: StoredPendingGiveaway): number {
   return pending.prizes?.filter(isSet).length ?? 0;
 }
 
-/** A prize for each winner, in place, and none past the last winner. */
+/** The prizes in the places of the winners that are set. */
+export function placedPrizeCount(pending: StoredPendingGiveaway): number {
+  return (pending.prizes ?? []).slice(0, pending.winnerCount || 1).filter(isSet).length;
+}
+
+/** A winner's place without its prize; prizes past the last winner are not missing. */
 export function prizeMissing(pending: StoredPendingGiveaway): boolean {
+  return placedPrizeCount(pending) < (pending.winnerCount || 1);
+}
+
+/** The set prizes past the last winner. */
+export function extraPrizeCount(pending: StoredPendingGiveaway): number {
+  return (pending.prizes ?? []).slice(pending.winnerCount || 1).filter(isSet).length;
+}
+
+/** The set prizes in order: those in the winners' places, then the extra ones. */
+export function prizesToStart(pending: StoredPendingGiveaway): string[] {
   const winners = pending.winnerCount || 1;
   const prizes = pending.prizes ?? [];
-  for (let index = 0; index < winners; index++) if (!isSet(prizes[index])) return true;
-  return prizes.slice(winners).some(isSet);
+  return [...prizes.slice(0, winners), ...prizes.slice(winners).filter(isSet)];
 }
 
 /** A stored duration longer than the scheduler can wait, from a draft saved before the limit was checked. */
@@ -73,9 +88,8 @@ export function missingItems(pending: StoredPendingGiveaway): string[] {
   };
   const winners = pending.winnerCount || 1;
   const refused = new Set(shownRefusals(pending).map(entry => entry.field));
-  const set = setPrizeCount(pending);
   if (titleMissing(pending) || refused.has('title')) add('Title');
-  if (prizeMissing(pending)) add(PANEL_TEXT.prizeCount(set, winners));
+  if (prizeMissing(pending)) add(PANEL_TEXT.prizeCount(placedPrizeCount(pending), winners));
   else if (refused.has('prize')) add('Prize');
   if (!pending.durationMs || pending.durationMs <= 0 || durationTooLong(pending) || refused.has('duration')) add('Duration');
   if (!pending.winnerCount || pending.winnerCount <= 0 || refused.has('winners')) add('Winners');
@@ -91,10 +105,12 @@ export function isReadyToStart(pending: StoredPendingGiveaway): boolean {
   return missingItems(pending).length === 0;
 }
 
-/** The status line, then one line for each refused field, then a notice when there is one. */
+/** The status line, the prizes past the last winner, one line for each refused field, then a notice when there is one. */
 export function statusText(pending: StoredPendingGiveaway, notice?: string): string {
   const missing = missingItems(pending);
   const lines = [missing.length === 0 ? `🟡 ${PANEL_TEXT.ready}` : `⚠️ ${PANEL_TEXT.missing(missing)}`];
+  const extra = extraPrizeCount(pending);
+  if (extra > 0) lines.push(`ℹ️ ${PANEL_TEXT.extraPrizes(extra, extraPrizesOf(pending))}`);
   const refusals = shownRefusals(pending);
   if (durationTooLong(pending) && !refusals.some(entry => entry.field === 'duration')) lines.push(`⚠️ ${REFUSAL.durationLong}`);
   if (refusals.length > 0) {

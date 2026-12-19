@@ -72,6 +72,9 @@ export const DETAIL_BTN_FINISH = 'finish';
 export const DETAIL_BTN_REMOVE = 'remove';
 export const DETAIL_BTN_EDIT = 'edit';
 export const DETAIL_BTN_VIEW_PRIZES = 'viewprizes';
+export const DETAIL_BTN_UNCLAIMED = 'unclaimed';
+/** The pop-up that shows the web UI the prizes without a winner: unclaimed_{giveawayId}_{returnPage} */
+export const UNCLAIMED_MODAL = 'unclaimed';
 
 // =============================================================================
 // LIVE GIVEAWAY INTERACTIONS

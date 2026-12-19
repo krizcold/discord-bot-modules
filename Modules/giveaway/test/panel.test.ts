@@ -57,13 +57,14 @@ test('the Prize button opens the text box; with several winners a grey Prize Lis
   for (const label of ['Untitled Giveaway', '1h', '3', 'Not set', 'Unlimited']) assert.ok(buttonsOf(several).some(button => button.label === label), label);
 });
 
-test('one winner with two prizes: the button says 2/1 set with the warning, the status names the count, Start is locked, the Prize List row shows, 36 components at most in every mode', () => {
+test('one winner with two prizes: the button says 2/1 set without the warning, one information line says what happens to the extra one, Start is on, the Prize List row shows, 36 components at most in every mode', () => {
   for (const mode of ['button', 'reaction', 'trivia', 'competition'] as const) {
     const response = buildCreatePanelResponse(context('guild_panel'), draft({ title: 'Nitro', winnerCount: 1, prizes: ['One', 'prize'], entryMode: mode, reactionDisplayEmoji: '🎉', reactionIdentifier: '🎉', triviaQuestion: 'Q', triviaAnswer: 'A' }));
     assert.ok(buttonsOf(response).some(button => button.label === '2/1 set'), mode);
-    assert.ok(textsOf(response).includes('**🎁 Prize** ⚠️'), mode);
-    assert.equal(statusLine(response), '⚠️ Draft: missing Prize (2 set for 1 winner)', mode);
-    assert.deepEqual(buttonsOf(response).slice(-1).map(button => [button.label, button.disabled]), [['Not Ready', true]], mode);
+    assert.ok(textsOf(response).includes('**🎁 Prize**') && !textsOf(response).includes('**🎁 Prize** ⚠️'), mode);
+    assert.deepEqual(textsOf(response).split('\n').slice(1, 3), ['🟡 Ready to start', 'ℹ️ 1 prize more than winners: it stays unclaimed, and Prize Results keeps it for you to use again.'], mode);
+    assert.equal(textsOf(response).split('\n').filter(line => line.startsWith('ℹ️')).length, 1, mode);
+    assert.deepEqual(buttonsOf(response).slice(-1).map(button => [button.label, button.disabled]), [['Start', false]], mode);
     assert.ok(buttonsOf(response).some(button => button.label === 'Prize List'), mode);
     assert.ok(countV2Components(jsonOf(response)) <= 36, mode);
   }
@@ -106,18 +107,23 @@ test('a refused value of another way to enter locks nothing; an unknown name in 
   assert.equal(statusLine(buildCreatePanelResponse(context(), quiz)), '⚠️ Draft: missing Duration, winners and attempts');
 });
 
-test('lowering the winners below the prizes leaves a draft that says so and can be fixed in every form', async () => {
+test('three prizes and two winners: the draft starts with the information line, and the giveaway keeps all three prizes', async () => {
   resetDrafts({ title: 'Codes', winnerCount: 3, prizes: ['A', 'B', 'C'] });
+  resetStarted();
   assert.match(textsOf(buildCreatePanelResponse(context(), stored()!)), /🟡 Ready to start/);
   await handleEditModalSubmit(client, submitted(`gw_modal_winners_${ID}`, [{ type: 1, id: 1, components: [{ type: 4, id: 2, custom_id: 'winners', value: '2' }] }]).interaction);
   assert.deepEqual(stored()!.prizes, ['A', 'B', 'C']);
-  assert.equal(statusLine(buildCreatePanelResponse(context(), stored()!)), '⚠️ Draft: missing Prize (3 set for 2 winners)');
+  const panel = buildCreatePanelResponse(context(), stored()!);
+  assert.deepEqual(textsOf(panel).split('\n').slice(1, 3), ['🟡 Ready to start', 'ℹ️ 1 prize more than winners: it stays unclaimed, and Prize Results keeps it for you to use again.']);
+  assert.ok(buttonsOf(panel).some(button => button.label === '3/2 set'));
+  assert.ok(!textsOf(panel).includes('⚠️'), textsOf(panel));
+  assert.equal(partsOf(openForm(stored()!, 'prize', false))[0][3], 'A\nB\nC');
   const channel = fakeChannel();
   await press('start', channel.interaction);
-  assert.equal(channel.sends.length, 0);
-  assert.equal(partsOf(openForm(stored()!, 'prize', false))[0][3], 'A\nB\nC');
-  await handleEditModalSubmit(client, submitted(`gw_modal_prize_${ID}`, [text('prize', 'A\nC')]).interaction);
-  assert.match(textsOf(buildCreatePanelResponse(context(), stored()!)), /🟡 Ready to start/);
+  assert.equal(channel.sends.length, 1);
+  assert.deepEqual(startedGiveaways().map(entry => [entry.prizes, (entry as any).extraPrizes]), [[['A', 'B', 'C'], 'unclaimed']]);
+  onUnload();
+  resetStarted();
 });
 
 test('two presses of Start on one draft post one giveaway; the second press says it is already being started', async () => {

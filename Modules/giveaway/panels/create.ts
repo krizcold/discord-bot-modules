@@ -19,7 +19,7 @@ import {
 import { PanelContext, PanelResponse } from '@bot/types/panelTypes';
 import { FormField, StoredPendingGiveaway } from '../types';
 import { createV2Response, V2Colors } from '@internal/utils/panel/v2';
-import { isValidEmojiFormat, simplifyEmojisForPlainText } from '@internal/utils/emojiHandler';
+import { simplifyEmojisForPlainText } from '@internal/utils/emojiHandler';
 import { formatDurationDisplay, formatTriviaAttempts } from '../utils/displayFormatters';
 import {
   buildPrimaryButton,
@@ -28,7 +28,10 @@ import {
   buildBackButton,
   buildDeleteButton,
   buildDropdown,
+  partStyle,
+  WARNING_EMOJI,
 } from '../utils/componentBuilders';
+import { getDefaultReactionEmoji } from '../utils/configUtils';
 import {
   buildCreateButtonId,
   buildEditButtonId,
@@ -48,7 +51,7 @@ import {
   MODAL_SETUP,
   PRIZE_PANEL_PREFIX,
 } from '../constants';
-import { isReadyToStart, isRefused, prizeMissing, qaMissing, refusedTyped, setPrizeCount, statusText, titleMissing } from '../form/status';
+import { hasOwnEmoji, isReadyToStart, isRefused, ownEmojiBroken, prizeMissing, qaMissing, refusedTyped, setPrizeCount, statusText, titleMissing } from '../form/status';
 import { ENTRY_MODE_OPTIONS, PANEL_TEXT } from '../form/texts';
 
 export { isReadyToStart } from '../form/status';
@@ -92,7 +95,7 @@ export function buildCreatePanelResponse(
     label: string,
     value: string,
     customId: string,
-    options?: { maxLength?: number; warning?: boolean }
+    options?: { maxLength?: number; warning?: boolean; style?: ButtonStyle }
   ) => {
     const maxLength = options?.maxLength ?? VALUE_LENGTH;
     const warning = options?.warning ?? false;
@@ -106,7 +109,7 @@ export function buildCreatePanelResponse(
         new ButtonBuilder()
           .setCustomId(customId)
           .setLabel(displayValue)
-          .setStyle(ButtonStyle.Secondary)
+          .setStyle(options?.style ?? ButtonStyle.Secondary)
       );
   };
 
@@ -154,11 +157,13 @@ export function buildCreatePanelResponse(
   );
 
   if (pending.entryMode === 'reaction') {
-    const hasValidEmoji = isValidEmojiFormat(pending.reactionDisplayEmoji);
+    const usesDefault = !hasOwnEmoji(pending);
+    const hasValidEmoji = !usesDefault && !ownEmojiBroken(pending);
     const emojiRefused = isRefused(pending, 'emoji');
-    const emojiLabel = hasValidEmoji && !emojiRefused ? '**😀 Emoji**' : '**😀 Emoji** ⚠️';
-    const buttonEmoji = hasValidEmoji ? pending.reactionDisplayEmoji! : '❓';
-    const typed = shown('emoji', hasValidEmoji ? 'Change' : 'Not set');
+    const emojiLabel = (usesDefault || hasValidEmoji) && !emojiRefused ? '**😀 Emoji**' : '**😀 Emoji** ⚠️';
+    const shownEmoji = usesDefault ? getDefaultReactionEmoji(pending.guildId ?? context.guildId, context.client).display : pending.reactionDisplayEmoji!;
+    const buttonEmoji = usesDefault || hasValidEmoji ? shownEmoji : WARNING_EMOJI;
+    const typed = shown('emoji', usesDefault ? PANEL_TEXT.emojiDefault : hasValidEmoji ? 'Change' : 'Not set');
 
     const emojiSection = new SectionBuilder()
       .addTextDisplayComponents(
@@ -168,7 +173,7 @@ export function buildCreatePanelResponse(
         new ButtonBuilder()
           .setCustomId(buildEditButtonId(pendingId, MODAL_REACTION))
           .setLabel(typed.length > VALUE_LENGTH ? typed.substring(0, VALUE_LENGTH - 2) + '..' : typed)
-          .setEmoji(emojiRefused ? '❓' : buttonEmoji)
+          .setEmoji(emojiRefused ? WARNING_EMOJI : buttonEmoji)
           .setStyle(ButtonStyle.Secondary)
       );
     container.addSectionComponents(emojiSection);
@@ -184,7 +189,7 @@ export function buildCreatePanelResponse(
     if (pending.entryMode === 'competition') {
       const leaderboardEnabled = pending.liveLeaderboard !== false;
       container.addSectionComponents(
-        createFieldSection('📊 Leaderboard', leaderboardEnabled ? 'ON' : 'OFF', buildCreateButtonId(pendingId, CREATE_BTN_COMPETITION_LEADERBOARD))
+        createFieldSection('📊 Leaderboard', leaderboardEnabled ? 'ON' : 'OFF', buildCreateButtonId(pendingId, CREATE_BTN_COMPETITION_LEADERBOARD), { style: partStyle(leaderboardEnabled) })
       );
     }
   }
@@ -208,7 +213,7 @@ export function buildCreatePanelResponse(
       back,
       remove,
       buildSecondaryButton({ customId: setUpId, label: PANEL_TEXT.editAll, emoji: PANEL_TEXT.setUpIcon }),
-      buildSecondaryButton({ customId: buildCreateButtonId(pendingId, CREATE_BTN_READY), label: 'Save', emoji: '💾' }),
+      buildSuccessButton({ customId: buildCreateButtonId(pendingId, CREATE_BTN_READY), label: 'Save', emoji: '💾' }),
       buildSuccessButton({ customId: buildCreateButtonId(pendingId, CREATE_BTN_START), label: 'Start', emoji: '🏳' }),
     ]
     : [

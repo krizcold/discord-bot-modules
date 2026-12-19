@@ -94,6 +94,7 @@ export const PANEL_TEXT = {
   setUpIcon: '✏️',
   prizeList: 'Prize List',
   prizeListIcon: '📋',
+  emojiDefault: 'Default',
   ready: 'Ready to start',
   missing: (items: string[]) => `Draft: missing ${items.join(', ')}`,
   prizeCount: (set: number, winners: number) => `Prize (${set} of ${winners} set)`,

@@ -226,8 +226,13 @@ export function applyForm(pending: StoredPendingGiveaway, sent: FormInput, tools
 
   if (input.emoji != null) {
     const typed = input.emoji.trim();
-    const result = typed === '' ? { ok: false as const, why: 'it is empty.' } : tools.parseEmoji(typed);
-    if (!result.ok) refuse('emoji', input.emoji, REFUSAL.emoji(result.why), LIMIT.emoji);
+    const result = typed === '' ? null : tools.parseEmoji(typed);
+    if (result === null) {
+      updates.reactionIdentifier = undefined;
+      updates.reactionDisplayEmoji = undefined;
+      updates.reactionEmojiInput = undefined;
+      accept('emoji');
+    } else if (!result.ok) refuse('emoji', input.emoji, REFUSAL.emoji(result.why), LIMIT.emoji);
     else {
       updates.reactionIdentifier = result.identifier;
       updates.reactionDisplayEmoji = result.display;

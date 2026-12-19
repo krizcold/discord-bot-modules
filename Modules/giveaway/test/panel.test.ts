@@ -30,11 +30,11 @@ test('Create in the list opens the panel as before, with a blue Set Up first in 
   assert.match(textsOf(response), /⚠️ Draft: missing Title, Prize/);
 });
 
-test('once ready, Set Up becomes a grey Edit All beside Save and Start, five buttons in the row', () => {
+test('once ready, Set Up becomes a grey Edit All beside a green Save and Start, five buttons in the row', () => {
   const response = buildCreatePanelResponse(context(), draft(READY));
   assert.match(textsOf(response), /🟡 Ready to start/);
   assert.deepEqual(buttonsOf(response).slice(-5).map(button => [button.label, button.style]), [
-    ['Back', ButtonStyle.Secondary], ['Delete', ButtonStyle.Danger], ['Edit All', ButtonStyle.Secondary], ['Save', ButtonStyle.Secondary], ['Start', ButtonStyle.Success],
+    ['Back', ButtonStyle.Secondary], ['Delete', ButtonStyle.Danger], ['Edit All', ButtonStyle.Secondary], ['Save', ButtonStyle.Success], ['Start', ButtonStyle.Success],
   ]);
 });
 

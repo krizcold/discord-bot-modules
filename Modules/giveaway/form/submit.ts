@@ -9,8 +9,6 @@ import { FIELD_ID } from './texts';
 
 type Fields = Parameters<typeof readText>[0];
 
-const blankAsNull = (value: string | null) => (value === null || value.trim() === '' ? null : value);
-
 /** What a form of the given type sent; undefined for a form this panel does not have. */
 export function readForm(modalType: string, fields: Fields, web: boolean): FormInput | undefined {
   const text = (id: string) => readText(fields, id);
@@ -25,7 +23,7 @@ export function readForm(modalType: string, fields: Fields, web: boolean): FormI
         prize: text(FIELD_ID.prize),
         settings: text(FIELD_ID.settings),
         qa: text(FIELD_ID.qa),
-        emoji: blankAsNull(text(FIELD_ID.emoji)),
+        emoji: text(FIELD_ID.emoji),
       };
     case MODAL_TRIVIA_QA:
       return {

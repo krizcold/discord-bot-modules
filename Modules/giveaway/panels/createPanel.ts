@@ -26,7 +26,8 @@ import {
   isUntouchedDraft,
 } from '../state';
 import { buildCreatePanelResponse } from './create';
-import { isReadyToStart, prizesToStart } from '../form/status';
+import { hasOwnEmoji, isReadyToStart, prizesToStart } from '../form/status';
+import { getDefaultReactionEmoji } from '../utils/configUtils';
 import { EXTRA_PRIZE_CHOICES, PANEL_TEXT } from '../form/texts';
 import { buildMainPanelResponse } from './main';
 import { buildPrizeManagerResponse } from './prizeManager';
@@ -131,6 +132,9 @@ async function postGiveaway(
   const actualEndTime = Date.now() + (pending.durationMs || 3600000);
   const winnerCount = pending.winnerCount || 1;
   const prizes = prizesToStart(pending);
+  const reaction = pending.entryMode !== 'reaction' || hasOwnEmoji(pending)
+    ? { identifier: pending.reactionIdentifier, display: pending.reactionDisplayEmoji }
+    : getDefaultReactionEmoji(guildId, client);
 
   const giveaway: GiveawayRecord = {
     guildId,
@@ -151,8 +155,8 @@ async function postGiveaway(
     triviaQuestion: pending.triviaQuestion,
     triviaAnswer: pending.triviaAnswer,
     maxTriviaAttempts: (pending.maxTriviaAttempts === undefined || pending.maxTriviaAttempts <= 0) ? -1 : pending.maxTriviaAttempts,
-    reactionIdentifier: pending.reactionIdentifier,
-    reactionDisplayEmoji: pending.reactionDisplayEmoji,
+    reactionIdentifier: reaction.identifier,
+    reactionDisplayEmoji: reaction.display,
     requiredRoles: pending.requiredRoles,
     blockedRoles: pending.blockedRoles,
     scheduledStartTime: undefined,

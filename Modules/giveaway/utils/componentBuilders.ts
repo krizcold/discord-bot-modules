@@ -82,6 +82,13 @@ export function buildDangerButton(config: ButtonConfig): ButtonBuilder {
   return button;
 }
 
+export const WARNING_EMOJI = '⚠️';
+
+/** The colour of a part or a switch: green when it is filled or on, grey otherwise. */
+export function partStyle(filled: boolean): ButtonStyle {
+  return filled ? ButtonStyle.Success : ButtonStyle.Secondary;
+}
+
 // ============================================================================
 // Pagination Buttons
 // ============================================================================

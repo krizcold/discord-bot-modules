@@ -59,6 +59,17 @@
         "absoluteMin": 1
       }
     },
+    "defaultReactionEmoji": {
+      "type": "string",
+      "default": "🎉",
+      "label": "Default Reaction Emoji",
+      "description": "Emoji of a reaction giveaway when none is typed: an emoji, :name: or name:id",
+      "section": "display",
+      "order": 3,
+      "validation": {
+        "maxLength": 50
+      }
+    },
     "colorCreatePanel": {
       "type": "color",
       "default": "0x5865F2",

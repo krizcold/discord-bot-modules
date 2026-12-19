@@ -46,6 +46,16 @@ export function qaMissing(pending: StoredPendingGiveaway): boolean {
   return (pending.entryMode === 'trivia' || pending.entryMode === 'competition') && !(pending.triviaQuestion && pending.triviaAnswer);
 }
 
+/** True when the draft holds an emoji of its own; without one a reaction giveaway uses the server's default emoji. */
+export function hasOwnEmoji(pending: StoredPendingGiveaway): boolean {
+  return !!(pending.reactionIdentifier || pending.reactionDisplayEmoji);
+}
+
+/** An emoji of the draft's own that cannot be used, from a draft stored without a valid one. */
+export function ownEmojiBroken(pending: StoredPendingGiveaway): boolean {
+  return hasOwnEmoji(pending) && (!pending.reactionIdentifier || !isValidEmojiFormat(pending.reactionDisplayEmoji));
+}
+
 export function isQuiz(pending: StoredPendingGiveaway): boolean {
   return pending.entryMode === 'trivia' || pending.entryMode === 'competition';
 }
@@ -95,7 +105,7 @@ export function missingItems(pending: StoredPendingGiveaway): string[] {
   if (!pending.winnerCount || pending.winnerCount <= 0 || refused.has('winners')) add('Winners');
   if (refused.has('mode')) add(NAMES.mode);
   if (refused.has('settings')) add(settingsName(pending));
-  if (pending.entryMode === 'reaction' && (!isValidEmojiFormat(pending.reactionDisplayEmoji) || refused.has('emoji'))) add('Emoji');
+  if (pending.entryMode === 'reaction' && (ownEmojiBroken(pending) || refused.has('emoji'))) add('Emoji');
   if (qaMissing(pending) || refused.has('qa') || refused.has('question') || refused.has('answer')) add('Q&A');
   if (refused.has('attempts')) add('Attempts');
   return items;

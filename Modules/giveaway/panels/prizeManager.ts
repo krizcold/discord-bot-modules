@@ -27,6 +27,7 @@ import { getPendingGiveaway } from '../state';
 import { EXTRA_PRIZE_CHOICES, PANEL_TEXT } from '../form/texts';
 import { extraPrizeCount, placedPrizeCount, prizeMissing } from '../form/status';
 import { FormModal, TextSpec, formModal } from '../form/raw';
+import { WARNING_EMOJI, partStyle } from '../utils/componentBuilders';
 import * as giveawayManager from '../manager/giveawayManager';
 import { chunkLines, extraPrizesOf, prizeLines, prizeWinnersOf, prizesWithoutWinner } from '../manager/prizes';
 import {
@@ -158,12 +159,12 @@ export function buildPrizeManagerResponse(
   if (paginated.items.length > 0) {
     const editRow = new ActionRowBuilder<ButtonBuilder>();
     for (const slot of paginated.items) {
-      editRow.addComponents(
-        new ButtonBuilder()
-          .setCustomId(buildPrizeEditButtonId(pendingId, slot.index))
-          .setLabel(slot.prize ? `Edit #${slot.index + 1}` : `Set #${slot.index + 1}`)
-          .setStyle(slot.prize ? ButtonStyle.Secondary : ButtonStyle.Primary)
-      );
+      const button = new ButtonBuilder()
+        .setCustomId(buildPrizeEditButtonId(pendingId, slot.index))
+        .setLabel(slot.prize ? `Edit #${slot.index + 1}` : `Set #${slot.index + 1}`)
+        .setStyle(partStyle(!!slot.prize));
+      if (!slot.prize && slot.index < winnerCount) button.setEmoji(WARNING_EMOJI);
+      editRow.addComponents(button);
     }
     container.addActionRowComponents(editRow);
   }

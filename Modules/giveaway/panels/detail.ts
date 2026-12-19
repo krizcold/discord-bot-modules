@@ -27,7 +27,7 @@ import {
 import {
   buildBackButton,
   buildDangerButton,
-  buildPrimaryButton,
+  buildSuccessButton,
   buildSecondaryButton,
 } from '../utils/componentBuilders';
 import {
@@ -203,7 +203,7 @@ export function buildDetailPanelResponse(
         label: 'Cancel',
         emoji: '\u274C',
       }),
-      buildPrimaryButton({
+      buildSuccessButton({
         customId: buildDetailButtonId(giveaway.id, DETAIL_BTN_FINISH, returnPage),
         label: 'Finish Now',
         emoji: '\uD83C\uDFC1',

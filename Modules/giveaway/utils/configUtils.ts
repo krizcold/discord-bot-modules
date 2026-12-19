@@ -4,9 +4,50 @@
  * and avoids duplicating config loading logic across multiple files.
  */
 
+import { Client } from 'discord.js';
 import { getModuleSetting } from '@internal/utils/settings/settingsStorage';
+import { isValidEmojiFormat, parseEmoji } from '@internal/utils/emojiHandler';
 
 const MODULE_NAME = 'giveaway';
+
+/** Where the settings are read; the tests put their own values here. */
+export const settingSource = {
+  read: (key: string, guildId: string | null): unknown => getModuleSetting(MODULE_NAME, key, guildId),
+};
+
+export const FALLBACK_REACTION_EMOJI = '🎉';
+
+const CUSTOM_EMOJI = /^<a?:[a-zA-Z0-9_]+:\d+>$/;
+const EMOJI_PARTS = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}‍️⃣#*0-9]/gu;
+
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** A display form the bot can react with: a custom emoji it found, or one emoji made only of emoji characters. */
+function isReactableDisplay(display: string): boolean {
+  if (CUSTOM_EMOJI.test(display)) return true;
+  if (!isValidEmojiFormat(display)) return false;
+  if ([...GRAPHEMES.segment(display)].length !== 1) return false;
+  if (!/[\p{Extended_Pictographic}\p{Regional_Indicator}⃣]/u.test(display)) return false;
+  return display.replace(EMOJI_PARTS, '') === '';
+}
+
+/**
+ * The emoji a reaction giveaway uses when none was typed: the server's setting when it is an emoji the bot can use, 🎉 otherwise.
+ */
+export function getDefaultReactionEmoji(guildId: string | null | undefined, client: Client | null | undefined): { identifier: string; display: string } {
+  const fallback = { identifier: FALLBACK_REACTION_EMOJI, display: FALLBACK_REACTION_EMOJI };
+  let value: unknown;
+  try {
+    value = settingSource.read('defaultReactionEmoji', guildId ?? null);
+  } catch {
+    return fallback;
+  }
+  if (typeof value !== 'string' || value.trim() === '' || !client) return fallback;
+  const guild = guildId ? client.guilds.cache.get(guildId) ?? null : null;
+  const result = parseEmoji(value, client, guild);
+  if (!result.success || !result.identifier || !result.displayEmoji || !isReactableDisplay(result.displayEmoji)) return fallback;
+  return { identifier: result.identifier, display: result.displayEmoji };
+}
 
 /**
  * Interface for Giveaway configuration
@@ -43,22 +84,22 @@ export interface GiveawayConfig {
  */
 export function getGiveawayConfig(guildId: string | null): GiveawayConfig {
   return {
-    itemsPerPage: getModuleSetting<number>(MODULE_NAME, 'itemsPerPage', guildId) ?? 8,
-    nameDisplayCap: getModuleSetting<number>(MODULE_NAME, 'nameDisplayCap', guildId) ?? 25,
+    itemsPerPage: settingSource.read('itemsPerPage', guildId) as number | undefined ?? 8,
+    nameDisplayCap: settingSource.read('nameDisplayCap', guildId) as number | undefined ?? 25,
 
     colors: {
-      createPanel: getModuleSetting<string>(MODULE_NAME, 'colorCreatePanel', guildId) ?? '0x5865F2',
-      listPanel: getModuleSetting<string>(MODULE_NAME, 'colorListPanel', guildId) ?? '0x1ABC9C',
-      mainPanel: getModuleSetting<string>(MODULE_NAME, 'colorMainPanel', guildId) ?? '0x5865F2',
-      detailPanelActive: getModuleSetting<string>(MODULE_NAME, 'colorDetailActive', guildId) ?? '0x2ECC71',
-      detailPanelEnded: getModuleSetting<string>(MODULE_NAME, 'colorDetailEnded', guildId) ?? '0xF39C12',
-      detailPanelCancelled: getModuleSetting<string>(MODULE_NAME, 'colorDetailCancelled', guildId) ?? '0xE91E63',
-      activeGiveaway: getModuleSetting<string>(MODULE_NAME, 'colorActiveGiveaway', guildId) ?? '0x2ECC71'
+      createPanel: settingSource.read('colorCreatePanel', guildId) as string | undefined ?? '0x5865F2',
+      listPanel: settingSource.read('colorListPanel', guildId) as string | undefined ?? '0x1ABC9C',
+      mainPanel: settingSource.read('colorMainPanel', guildId) as string | undefined ?? '0x5865F2',
+      detailPanelActive: settingSource.read('colorDetailActive', guildId) as string | undefined ?? '0x2ECC71',
+      detailPanelEnded: settingSource.read('colorDetailEnded', guildId) as string | undefined ?? '0xF39C12',
+      detailPanelCancelled: settingSource.read('colorDetailCancelled', guildId) as string | undefined ?? '0xE91E63',
+      activeGiveaway: settingSource.read('colorActiveGiveaway', guildId) as string | undefined ?? '0x2ECC71'
     },
 
     labels: {
-      enterButton: getModuleSetting<string>(MODULE_NAME, 'labelEnterButton', guildId) ?? '🎉 Enter Giveaway',
-      triviaButton: getModuleSetting<string>(MODULE_NAME, 'labelTriviaButton', guildId) ?? '✏️ Answer Trivia'
+      enterButton: settingSource.read('labelEnterButton', guildId) as string | undefined ?? '🎉 Enter Giveaway',
+      triviaButton: settingSource.read('labelTriviaButton', guildId) as string | undefined ?? '✏️ Answer Trivia'
     }
   };
 }

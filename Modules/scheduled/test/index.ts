@@ -6,5 +6,4 @@ import './flows.test';
 import './limits.test';
 import './fixes.test';
 import './round9.test';
-import './reminder.test';
 import './colours.test';

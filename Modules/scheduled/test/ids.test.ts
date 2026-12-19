@@ -11,7 +11,7 @@ test('the module has the real names: module, panels, commands and data files', (
   const moduleJson = readJson(path.join(MODULE, 'module.json'));
   assert.equal(moduleJson.name, 'scheduled');
   assert.equal(moduleJson.displayName, 'Scheduled Messages');
-  assert.deepEqual(moduleJson.dataSchema.files.map((f: { id: string }) => f.id), ['reminders.json', 'groups.json']);
+  assert.deepEqual(moduleJson.dataSchema.files.map((f: { id: string }) => f.id), ['groups.json']);
   assert.equal(readJson(path.join(MODULE, 'settingsSchema.json')).id, 'scheduled-settings');
 
   assert.deepEqual(
@@ -22,8 +22,4 @@ test('the module has the real names: module, panels, commands and data files', (
   const panels = require('../commands/scheduled-messages');
   assert.equal(panels.name, 'scheduled-messages');
   assert.deepEqual(panels.permissionsRequired, [PermissionFlagsBits.ManageMessages]);
-
-  const reminder = require('../commands/reminder');
-  assert.equal(reminder.name, 'reminder');
-  assert.deepEqual(reminder.options.map((o: { name: string }) => o.name), ['message', 'hours', 'minutes']);
 });

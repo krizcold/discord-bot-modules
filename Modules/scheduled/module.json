@@ -2,7 +2,7 @@
   "name": "scheduled",
   "version": "1.0.0",
   "displayName": "Scheduled Messages",
-  "description": "User reminders and scheduled message system",
+  "description": "Scheduled message system",
   "author": "kriz_cold",
   "category": "misc",
   "requiredIntents": ["Guilds", "GuildMessages"],
@@ -15,14 +15,6 @@
   },
   "dataSchema": {
     "files": [
-      {
-        "id": "reminders.json",
-        "name": "User Reminders",
-        "description": "Stores active user reminders",
-        "required": true,
-        "scope": "guild",
-        "template": { "reminders": [] }
-      },
       {
         "id": "groups.json",
         "name": "Scheduled Message Groups",

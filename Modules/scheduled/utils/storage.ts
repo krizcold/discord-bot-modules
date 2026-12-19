@@ -5,8 +5,6 @@
 import { loadModuleData, saveModuleData } from '@internal/utils/dataManager';
 import { getModuleSetting } from '@internal/utils/settings/settingsStorage';
 import {
-  UserReminder,
-  ReminderStorage,
   ScheduledGroup,
   ScheduledMessage,
   GroupStorage,
@@ -17,7 +15,6 @@ import {
 import { Resolve, checkImageUrl, checkMessage, checkMessageEntries, messagesVersion } from './checks';
 
 const MODULE_NAME = 'scheduled';
-const REMINDERS_FILE = 'reminders.json';
 const GROUPS_FILE = 'groups.json';
 
 // ================== SETTINGS ==================
@@ -51,85 +48,6 @@ export function getDefaultAutoPin(guildId: string): boolean {
 /** What the server's settings give a new group. */
 export function newGroupDefaults(guildId: string): Pick<ScheduledGroup, 'autoPin' | 'randomOldestPercent'> {
   return { autoPin: getDefaultAutoPin(guildId), randomOldestPercent: getDefaultRandomPercent(guildId) };
-}
-
-export function getMaxRemindersPerUser(guildId: string): number {
-  return numberSetting('reminder.maxPerUser', guildId, 1, 0, 10);
-}
-
-export function getMaxReminderDuration(guildId: string): number {
-  return numberSetting('reminder.maxDuration', guildId, 1440, 1, 10080);
-}
-
-export function getBypassRoles(guildId: string): string[] {
-  const value = getModuleSetting<string[]>(MODULE_NAME, 'reminder.bypassRoles', guildId);
-  return Array.isArray(value) ? value.filter((role): role is string => typeof role === 'string') : [];
-}
-
-// ================== REMINDER STORAGE ==================
-
-function createDefaultReminderStorage(): ReminderStorage {
-  return { reminders: [] };
-}
-
-export function loadReminders(guildId: string): ReminderStorage {
-  return loadModuleData<ReminderStorage>(
-    REMINDERS_FILE,
-    guildId,
-    MODULE_NAME,
-    createDefaultReminderStorage()
-  );
-}
-
-export function saveReminders(guildId: string, storage: ReminderStorage): void {
-  saveModuleData(REMINDERS_FILE, guildId, MODULE_NAME, storage);
-}
-
-export function getAllReminders(guildId: string): UserReminder[] {
-  return loadReminders(guildId).reminders;
-}
-
-export function getUserReminders(guildId: string, userId: string): UserReminder[] {
-  return getAllReminders(guildId).filter(r => r.userId === userId);
-}
-
-export function getReminder(guildId: string, reminderId: string): UserReminder | undefined {
-  return getAllReminders(guildId).find(r => r.id === reminderId);
-}
-
-export function createReminder(guildId: string, reminder: Omit<UserReminder, 'id'>): UserReminder {
-  const storage = loadReminders(guildId);
-
-  const newReminder: UserReminder = {
-    id: generateId('rem'),
-    ...reminder,
-  };
-
-  storage.reminders.push(newReminder);
-  saveReminders(guildId, storage);
-
-  return newReminder;
-}
-
-export function deleteReminder(guildId: string, reminderId: string): boolean {
-  const storage = loadReminders(guildId);
-  const index = storage.reminders.findIndex(r => r.id === reminderId);
-
-  if (index === -1) return false;
-
-  storage.reminders.splice(index, 1);
-  saveReminders(guildId, storage);
-  return true;
-}
-
-/** Keeps a reminder whose delivery failed, with what went wrong and when. */
-export function setReminderError(guildId: string, reminderId: string, reason: string): void {
-  const storage = loadReminders(guildId);
-  const reminder = storage.reminders.find(r => r.id === reminderId);
-  if (!reminder) return;
-
-  reminder.lastError = { reason, at: Date.now() };
-  saveReminders(guildId, storage);
 }
 
 // ================== GROUP STORAGE ==================

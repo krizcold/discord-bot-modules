@@ -340,6 +340,23 @@ test('a draft is stored at once, is never scheduled, also at start-up, and goes 
   assert.ok(stored(draft.id).nextSendAt! > Date.now());
 });
 
+test('stored groups are scheduled at start-up: an overdue one at once, a later one at its time, a paused one never', async () => {
+  const overdue = seed({ id: 'grp_overdue', channelId: CHANNEL_A, nextSendAt: Date.now() - 5000 });
+  const later = { ...structuredClone(overdue), id: 'grp_later', channelId: CHANNEL_B, nextSendAt: Date.now() + 60 };
+  const paused = { ...structuredClone(overdue), id: 'grp_paused', enabled: false, nextSendAt: Date.now() - 5000 };
+  files.set(FILE, { groups: [overdue, later, paused] });
+  dataManager.listGuilds = () => [GUILD];
+  initializeScheduler(client);
+  await wait(20);
+  assert.deepEqual(posted.map(p => p.channelId), [CHANNEL_A]);
+  await wait(120);
+  assert.deepEqual(posted.map(p => p.channelId), [CHANNEL_A, CHANNEL_B]);
+  assert.equal(stored('grp_overdue').messages[0].sentCount, 1);
+  assert.equal(stored('grp_later').messages[0].sentCount, 1);
+  assert.equal(stored('grp_paused').messages[0].sentCount, 0);
+  assert.ok(stored('grp_overdue').nextSendAt! > Date.now());
+});
+
 test('the two settings reach a new group; a setting of the wrong type is the default', () => {
   settings['scheduled.defaultAutoPin'] = true;
   settings['scheduled.randomPercent'] = 0;

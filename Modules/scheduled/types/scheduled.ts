@@ -3,27 +3,6 @@ export interface SendProblem {
   at: number;
 }
 
-// Reminder Types
-
-export interface UserReminder {
-  id: string;
-  guildId: string;
-  channelId: string;
-  userId: string;
-  messageId: string;      // Original bot reply (to delete later)
-  message: string;        // User's reminder text
-  createdAt: number;      // Unix ms
-  triggerAt: number;      // Unix ms
-  // The last delivery that failed; the reminder is kept and tried again at the bot's next start
-  lastError?: SendProblem;
-}
-
-export interface ReminderStorage {
-  reminders: UserReminder[];
-}
-
-export type EmbedBehavior = 'never' | 'with_perms' | 'always';
-
 // Scheduled Messages Types
 
 export interface ScheduledGroup {

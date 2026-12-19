@@ -257,7 +257,8 @@ describe('/timestamp for a person with a time zone', () => {
 
     const back = await pressSetup(page, 'back');
     assert.ok(isMain(back.result));
-    assert.equal(textsOf(back.result), textsOf(relative), 'the panel comes back as it was');
+    const withoutClock = (shown: string) => shown.replace(/\d{1,2}:\d{2}:\d{2} [ap]m/g, 'now').replace(/time\.is\/\w+/g, 'time.is/now');
+    assert.equal(withoutClock(textsOf(back.result)), withoutClock(textsOf(relative)), 'the panel comes back as it was');
     assert.equal(buttonsOf(back.result).find(b => b.label === 'Relative: ON')!.label, 'Relative: ON');
   });
 

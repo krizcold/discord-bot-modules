@@ -13,23 +13,42 @@ import { ScheduledGroup, ScheduledMessage } from '../types/scheduled';
  * 3. Normal selection (sequential or random)
  */
 export function selectNextMessage(group: ScheduledGroup): ScheduledMessage | null {
-  const { messages, selectionMode, randomOldestPercent, loop, currentIndex } = group;
+  return selectNext(group)?.message ?? null;
+}
 
-  if (messages.length === 0) return null;
+/**
+ * The next message, and whether it was taken in order: the storage then moves a sequential group to the message after
+ * it in the list as stored when the send is recorded; a forced or queued one moves the position one step.
+ */
+export interface Selection {
+  message: ScheduledMessage;
+  inOrder: boolean;
+}
+
+/**
+ * A message Discord refused is skipped until its text or image changes. One that canSend turns down (the length
+ * check, run again at every send) is skipped only for this send, so a fixed design lets it go out again.
+ */
+export function selectNext(group: ScheduledGroup, canSend: (message: ScheduledMessage) => boolean = () => true): Selection | null {
+  const { messages, selectionMode, randomOldestPercent, loop, currentIndex } = group;
+  const sendable = (m: ScheduledMessage) => !m.refused && canSend(m);
+  const usable = messages.filter(sendable);
+
+  if (usable.length === 0) return null;
 
   // Check for forced next message
-  const forcedMessage = messages.find(m => m.forceNext === true);
+  const forcedMessage = usable.find(m => m.forceNext === true);
   if (forcedMessage) {
-    return forcedMessage;
+    return { message: forcedMessage, inOrder: false };
   }
 
   // Check for queued messages (sorted by queuePosition, lowest first)
-  const queuedMessages = messages
+  const queuedMessages = usable
     .filter(m => m.queuePosition && m.queuePosition > 0)
     .sort((a, b) => (a.queuePosition || 0) - (b.queuePosition || 0));
 
   if (queuedMessages.length > 0) {
-    return queuedMessages[0];
+    return { message: queuedMessages[0], inOrder: false };
   }
 
   // Normal selection
@@ -37,25 +56,29 @@ export function selectNextMessage(group: ScheduledGroup): ScheduledMessage | nul
   const stopAfterAllSent = !loop;
 
   if (selectionMode === 'sequential') {
-    return selectSequential(messages, currentIndex, stopAfterAllSent);
+    return selectSequential(messages, currentIndex, stopAfterAllSent, sendable);
   }
 
-  return selectPseudoRandom(messages, randomOldestPercent, stopAfterAllSent);
+  const picked = selectPseudoRandom(usable, randomOldestPercent, stopAfterAllSent);
+  return picked ? { message: picked, inOrder: false } : null;
 }
 
 /**
- * Sequential selection - picks messages in order
+ * Sequential selection - picks messages in order, past any that cannot be sent
  */
 function selectSequential(
   messages: ScheduledMessage[],
   currentIndex: number,
-  stopAfterAllSent: boolean
-): ScheduledMessage | null {
-  if (stopAfterAllSent && currentIndex >= messages.length) {
-    return null; // All messages sent once
+  stopAfterAllSent: boolean,
+  sendable: (message: ScheduledMessage) => boolean
+): Selection | null {
+  for (let step = 0; step < messages.length; step++) {
+    const position = currentIndex + step;
+    if (stopAfterAllSent && position >= messages.length) return null;
+    const message = messages[position % messages.length];
+    if (sendable(message)) return { message, inOrder: true };
   }
-
-  return messages[currentIndex % messages.length];
+  return null;
 }
 
 /**

@@ -7,9 +7,8 @@ import {
   TextChannel,
   MessageFlags,
   PermissionFlagsBits,
-  EmbedBuilder,
   MessageCreateOptions,
-  Guild,
+  MessageMentionOptions,
   ContainerBuilder,
   TextDisplayBuilder,
   MediaGalleryBuilder,
@@ -18,23 +17,27 @@ import {
 } from 'discord.js';
 import { getModuleSetting } from '@internal/utils/settings/settingsStorage';
 import type { SettingValue } from '@bot/types/settingsTypes';
-import { resolveEmojisInText } from '@internal/utils/emojiHandler';
-import { UserReminder, ScheduledGroup, EmbedBehavior, MessageDesign, TextFormat } from '../types/scheduled';
+import { EmbedBehavior, ScheduledGroup, ScheduledMessage, UserReminder } from '../types/scheduled';
 import {
-  deleteReminder,
-  getAllReminders,
-  loadReminders,
   getAllGroups,
   getGroup,
   updateGroup,
   markMessageSent,
+  markMessageRefused,
+  setGroupError,
   updateLastPinnedMessage,
+  isDraft,
+  getAllReminders,
+  getReminder,
+  deleteReminder,
+  setReminderError,
 } from '../utils/storage';
-import { selectNextMessage } from './selection';
+import { ComposedMessage, Resolve, checkMessage, composeMessage, emojiResolver, intervalOf } from '../utils/checks';
+import { allowedMentionsFor, postTexts, roleMentionable } from '../utils/mentions';
+import { selectNext } from './selection';
 
 const MODULE_NAME = 'scheduled';
 
-// Active timers
 const reminderTimers = new Map<string, NodeJS.Timeout>();
 const groupTimers = new Map<string, NodeJS.Timeout>();
 
@@ -48,67 +51,88 @@ function getSetting<T extends SettingValue>(key: string, guildId: string, defaul
 
 // ================== REMINDER SCHEDULING ==================
 
-export function scheduleReminder(client: Client, reminder: UserReminder): void {
-  const existing = reminderTimers.get(reminder.id);
-  if (existing) clearTimeout(existing);
+/** Sets the reminder's timer. The timer keeps only the ids and reads the reminder when it fires. */
+export function scheduleReminder(client: Client, reminder: Pick<UserReminder, 'id' | 'guildId' | 'triggerAt'>): void {
+  cancelReminder(reminder.id);
 
+  const { id: reminderId, guildId } = reminder;
   const delay = reminder.triggerAt - Date.now();
 
   if (delay <= 0) {
-    deliverReminder(client, reminder);
+    void deliverReminder(client, guildId, reminderId);
     return;
   }
 
-  if (delay > MAX_TIMEOUT) {
-    // Re-check later
-    const timer = setTimeout(() => scheduleReminder(client, reminder), MAX_TIMEOUT);
-    reminderTimers.set(reminder.id, timer);
-    return;
-  }
-
-  const timer = setTimeout(() => deliverReminder(client, reminder), delay);
-  reminderTimers.set(reminder.id, timer);
+  const timer = delay > MAX_TIMEOUT
+    ? setTimeout(() => {
+      reminderTimers.delete(reminderId);
+      const fresh = getReminder(guildId, reminderId);
+      if (fresh) scheduleReminder(client, fresh);
+    }, MAX_TIMEOUT)
+    : setTimeout(() => void deliverReminder(client, guildId, reminderId), delay);
+  reminderTimers.set(reminderId, timer);
 }
 
-async function deliverReminder(client: Client, reminder: UserReminder): Promise<void> {
-  reminderTimers.delete(reminder.id);
+export function cancelReminder(reminderId: string): void {
+  const timer = reminderTimers.get(reminderId);
+  if (timer) {
+    clearTimeout(timer);
+    reminderTimers.delete(reminderId);
+  }
+}
+
+function reminderFailure(reminder: UserReminder, detail: string): false {
+  setReminderError(reminder.guildId, reminder.id, detail);
+  console.error(`[Scheduled] Reminder ${reminder.id} was not delivered: ${detail} It is kept and tried again at the next start.`);
+  return false;
+}
+
+function reminderChannelGone(reminder: UserReminder): false {
+  deleteReminder(reminder.guildId, reminder.id);
+  console.error(`[Scheduled] Reminder ${reminder.id} was removed: its channel no longer exists, so it can never be delivered.`);
+  return false;
+}
+
+/**
+ * Posts a reminder, read as stored now, and deletes it once posted. A delivery that fails keeps the reminder with
+ * what went wrong; the bot's next start tries it again. A reminder whose channel is gone is removed. True when it was posted.
+ */
+export async function deliverReminder(client: Client, guildId: string, reminderId: string): Promise<boolean> {
+  reminderTimers.delete(reminderId);
+
+  const reminder = getReminder(guildId, reminderId);
+  if (!reminder) return false;
 
   try {
-    const channel = await client.channels.fetch(reminder.channelId) as TextChannel | null;
-    if (!channel || !channel.isTextBased()) {
-      deleteReminder(reminder.guildId, reminder.id);
-      return;
-    }
-
-    // Try to delete original confirmation message
+    let channel: TextChannel | null;
     try {
-      const originalMessage = await channel.messages.fetch(reminder.messageId);
-      await originalMessage.delete();
-    } catch {
-      // Message may already be deleted
+      channel = await client.channels.fetch(reminder.channelId) as TextChannel | null;
+    } catch (error) {
+      const code = discordErrorCode(error);
+      if (code === UNKNOWN_CHANNEL) return reminderChannelGone(reminder);
+      if (code === MISSING_ACCESS || code === MISSING_PERMISSIONS) return reminderFailure(reminder, DETAIL.noAccess(reminder.channelId));
+      return reminderFailure(reminder, DETAIL.failed(errorText(error)));
+    }
+    if (!channel || !channel.isTextBased() || !('send' in channel)) {
+      return reminderChannelGone(reminder);
     }
 
-    // Get message templates
     const reminderTemplate = getSetting('reminder.reminderMessage', reminder.guildId, '{ping} Reminder!\n> {message}');
-    const footer = getSetting('reminder.footer', reminder.guildId, '-# *This message was generated by the user using `/reminder`*');
+    const footerText = getSetting('reminder.footer', reminder.guildId, '-# *This message was generated by the user using `/reminder`*');
     const embedBehavior = getSetting<EmbedBehavior>('reminder.embedBehavior', reminder.guildId, 'with_perms');
 
-    // Build the reminder message
     let content = reminderTemplate
       .replace('{ping}', `<@${reminder.userId}>`)
-      .replace('{message}', reminder.message);
+      .replace('{message}', () => reminder.message);
 
-    if (footer) {
-      content += `\n${footer}`;
+    if (footerText) {
+      content += `\n${footerText}`;
     }
 
-    // Determine if we should suppress embeds
     let suppressEmbeds = false;
-
     if (embedBehavior === 'never') {
       suppressEmbeds = true;
     } else if (embedBehavior === 'with_perms') {
-      // Check if user has EmbedLinks permission
       try {
         const member = await channel.guild.members.fetch(reminder.userId);
         const perms = channel.permissionsFor(member);
@@ -120,28 +144,35 @@ async function deliverReminder(client: Client, reminder: UserReminder): Promise<
         suppressEmbeds = true;
       }
     }
-    // 'always' = don't set flags, embeds will show
 
-    // Send the reminder
-    await channel.send({
-      content,
-      flags: suppressEmbeds ? MessageFlags.SuppressEmbeds : undefined,
-      allowedMentions: { users: [reminder.userId] },
-    });
+    try {
+      await channel.send({
+        content,
+        flags: suppressEmbeds ? MessageFlags.SuppressEmbeds : undefined,
+        allowedMentions: { users: [reminder.userId] },
+        // Discord takes a nonce of 25 characters at most; it stops a retried send from posting twice
+        nonce: reminder.id.slice(0, 25),
+        enforceNonce: true,
+      });
+    } catch (error) {
+      const code = discordErrorCode(error);
+      if (code === UNKNOWN_CHANNEL) return reminderChannelGone(reminder);
+      if (code === MISSING_ACCESS || code === MISSING_PERMISSIONS) return reminderFailure(reminder, DETAIL.noAccess(reminder.channelId));
+      return reminderFailure(reminder, DETAIL.failed(errorText(error)));
+    }
 
-    // Delete from storage
     deleteReminder(reminder.guildId, reminder.id);
+
+    // The confirmation goes once the reminder is posted, so a failed delivery leaves it in place
+    try {
+      const original = await channel.messages.fetch(reminder.messageId);
+      await original.delete();
+    } catch {
+      // Message may already be deleted
+    }
+    return true;
   } catch (error) {
-    console.error('[Scheduled] Reminder delivery error:', error);
-    deleteReminder(reminder.guildId, reminder.id);
-  }
-}
-
-export function cancelReminder(reminderId: string): void {
-  const timer = reminderTimers.get(reminderId);
-  if (timer) {
-    clearTimeout(timer);
-    reminderTimers.delete(reminderId);
+    return reminderFailure(reminder, DETAIL.failed(errorText(error)));
   }
 }
 
@@ -162,12 +193,18 @@ function discordErrorCode(error: unknown): unknown {
   return (error as { code?: unknown } | null)?.code;
 }
 
+function discordErrorStatus(error: unknown): unknown {
+  return (error as { status?: unknown } | null)?.status;
+}
+
 function isMissingPermission(error: unknown): boolean {
   return discordErrorCode(error) === 50013;
 }
 
 const UNKNOWN_CHANNEL = 10003;
 const UNKNOWN_MESSAGE = 10008;
+const MISSING_ACCESS = 50001;
+const MISSING_PERMISSIONS = 50013;
 
 export type UnpinResult = 'unpinned' | 'cleared' | 'failed';
 
@@ -229,27 +266,36 @@ export async function verifyAndUnpinMessage(
 
 // ================== GROUP SCHEDULING ==================
 
-export function scheduleGroup(client: Client, group: ScheduledGroup): void {
-  const existing = groupTimers.get(group.id);
-  if (existing) clearTimeout(existing);
+/** Sets the group's timer from its nextSendAt. The timer keeps only the ids and reads the group when it fires. */
+export function scheduleGroup(client: Client, group: Pick<ScheduledGroup, 'id' | 'guildId' | 'enabled' | 'nextSendAt' | 'draft'>): void {
+  cancelGroup(group.id);
 
-  if (!group.enabled || !group.nextSendAt) return;
+  if (isDraft(group) || !group.enabled || !group.nextSendAt) return;
 
+  const { id: groupId, guildId } = group;
   const delay = group.nextSendAt - Date.now();
 
   if (delay <= 0) {
-    sendScheduledMessage(client, group);
+    void runTimer(client, guildId, groupId);
     return;
   }
 
-  if (delay > MAX_TIMEOUT) {
-    const timer = setTimeout(() => scheduleGroup(client, group), MAX_TIMEOUT);
-    groupTimers.set(group.id, timer);
-    return;
-  }
+  const timer = delay > MAX_TIMEOUT
+    ? setTimeout(() => {
+      groupTimers.delete(groupId);
+      const fresh = getGroup(guildId, groupId);
+      if (fresh) scheduleGroup(client, fresh);
+    }, MAX_TIMEOUT)
+    : setTimeout(() => void runTimer(client, guildId, groupId), delay);
+  groupTimers.set(groupId, timer);
+}
 
-  const timer = setTimeout(() => sendScheduledMessage(client, group), delay);
-  groupTimers.set(group.id, timer);
+export function cancelGroup(groupId: string): void {
+  const timer = groupTimers.get(groupId);
+  if (timer) {
+    clearTimeout(timer);
+    groupTimers.delete(groupId);
+  }
 }
 
 /**
@@ -284,254 +330,179 @@ async function handleAutoPin(
   }
 }
 
-/**
- * Apply text formatting to content
- */
-function applyTextFormats(content: string, formats: TextFormat[] | undefined): string {
-  if (!formats || formats.length === 0) return content;
-
-  let formatted = content;
-
-  // Apply formats in a specific order to avoid conflicts
-  // Note: Some formats are mutually exclusive in practice
-
-  if (formats.includes('codeblock')) {
-    // Code block wraps everything
-    formatted = `\`\`\`\n${formatted}\n\`\`\``;
-  } else {
-    // These can be combined (except with codeblock)
-    if (formats.includes('code')) {
-      formatted = `\`${formatted}\``;
-    }
-    if (formats.includes('spoiler')) {
-      formatted = `||${formatted}||`;
-    }
-    if (formats.includes('strikethrough')) {
-      formatted = `~~${formatted}~~`;
-    }
-    if (formats.includes('underline')) {
-      formatted = `__${formatted}__`;
-    }
-    if (formats.includes('italic')) {
-      formatted = `*${formatted}*`;
-    }
-    if (formats.includes('bold')) {
-      formatted = `**${formatted}**`;
-    }
-    if (formats.includes('quote')) {
-      // Quote each line
-      formatted = formatted.split('\n').map(line => `> ${line}`).join('\n');
-    }
+function toCreateOptions(composed: ComposedMessage, allowedMentions: MessageMentionOptions): MessageCreateOptions {
+  if (composed.type === 'message') {
+    return { content: composed.content, allowedMentions };
   }
 
-  return formatted;
+  const container = new ContainerBuilder();
+  if (composed.color !== undefined) container.setAccentColor(composed.color);
+  if (composed.prefix) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(composed.prefix));
+  if (composed.title) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(composed.title));
+  container.addTextDisplayComponents(new TextDisplayBuilder().setContent(composed.body));
+  // Separate galleries so each image shows at full size, the message's own image first
+  for (const url of composed.images) {
+    container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(url)));
+  }
+  if (composed.footer) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(composed.footer));
+
+  // Components V2 doesn't allow content field
+  return { components: [container], flags: MessageFlags.IsComponentsV2, allowedMentions };
 }
 
-/**
- * Build message options with design applied (title/footer, message vs embed)
- */
-function buildMessageWithDesign(
-  content: string,
-  design: MessageDesign | undefined,
-  messageImage: string | undefined,
-  client: Client,
-  guild: Guild
-): MessageCreateOptions {
-  // Resolve emoji shortcodes (title/footer/prefix are NOT formatted, only content is)
-  let resolvedContent = resolveEmojisInText(content, client, guild);
-  const resolvedTitle = design?.title ? resolveEmojisInText(design.title, client, guild) : undefined;
-  const resolvedFooter = design?.footer ? resolveEmojisInText(design.footer, client, guild) : undefined;
-  const resolvedPrefix = design?.prefix ? resolveEmojisInText(design.prefix, client, guild) : undefined;
+// ================== SENDING ==================
 
-  // Apply text formatting ONLY to the main content (not title/footer/prefix)
-  resolvedContent = applyTextFormats(resolvedContent, design?.formats);
+export type SendFailure =
+  | 'missing'       // the group no longer exists
+  | 'draft'         // a draft never sends
+  | 'paused'        // Send Now on a paused group
+  | 'no_message'    // nothing left to send (loop off and all sent, or none fits or Discord refused every one)
+  | 'no_channel'    // no channel is set
+  | 'channel_gone'  // the channel no longer exists
+  | 'no_access'     // the bot may not post in the channel
+  | 'refused'       // Discord refused the message; it is marked
+  | 'failed';       // any other error; the group's error is stored
 
-  // Check if we should use embed (Components V2)
-  if (design?.messageType === 'embed') {
-    const container = new ContainerBuilder();
+export type SendResult =
+  | { sent: true; messageId: string; postedId: string }
+  | { sent: false; reason: SendFailure; detail: string; messageId?: string };
 
-    // Set accent color if specified
-    if (design.color !== undefined) {
-      container.setAccentColor(design.color);
-    }
+const DETAIL = {
+  missing: 'This group no longer exists.',
+  draft: 'This group is a draft; create it first.',
+  noMessage: 'There is no message left to send.',
+  allRefused: 'No message can be sent: Discord refused every one.',
+  noneFits: 'No message can be sent: none fits Discord\'s limits in the group\'s design, or Discord refused it. Messages shows each one.',
+  paused: 'This group is paused; enable it first.',
+  noChannel: 'No channel is set.',
+  channelGone: 'The channel no longer exists.',
+  noAccess: (channelId: string) => `I may not post in <#${channelId}>: I need View Channel and Send Messages there.`,
+  refused: (why: string) => `Discord refused this message: ${why}`,
+  failed: (why: string) => `The send failed: ${why}`,
+};
 
-    // Prefix - at the top of the container, unformatted
-    if (resolvedPrefix) {
-      container.addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(resolvedPrefix)
-      );
-    }
-
-    // Title - plain text, unformatted
-    if (resolvedTitle) {
-      container.addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(resolvedTitle)
-      );
-    }
-
-    // Main content - with formatting applied
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(resolvedContent)
-    );
-
-    // Images - separate galleries so each displays at full size (message image first)
-    if (messageImage) {
-      container.addMediaGalleryComponents(
-        new MediaGalleryBuilder().addItems(
-          new MediaGalleryItemBuilder().setURL(messageImage)
-        )
-      );
-    }
-    if (design.image) {
-      container.addMediaGalleryComponents(
-        new MediaGalleryBuilder().addItems(
-          new MediaGalleryItemBuilder().setURL(design.image)
-        )
-      );
-    }
-
-    // Footer - plain text, unformatted
-    if (resolvedFooter) {
-      container.addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(resolvedFooter)
-      );
-    }
-
-    // Components V2 doesn't allow content field
-    return {
-      components: [container],
-      flags: MessageFlags.IsComponentsV2,
-    };
-  }
-
-  // Regular message: build final content
-  let finalContent = resolvedContent;
-
-  // Prepend prefix
-  if (resolvedPrefix) {
-    finalContent = `${resolvedPrefix}${finalContent}`;
-  }
-
-  // Prepend title
-  if (resolvedTitle) {
-    finalContent = `${resolvedTitle}\n${finalContent}`;
-  }
-
-  // Append footer
-  if (resolvedFooter) {
-    finalContent = `${finalContent}\n${resolvedFooter}`;
-  }
-
-  return { content: finalContent };
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
-async function sendScheduledMessage(client: Client, group: ScheduledGroup): Promise<void> {
-  groupTimers.delete(group.id);
+function groupFailure(group: ScheduledGroup, reason: SendFailure, detail: string): SendResult {
+  setGroupError(group.guildId, group.id, detail);
+  console.error(`[Scheduled] Group ${group.id} did not send: ${detail}`);
+  return { sent: false, reason, detail };
+}
+
+/** Posts the group's next message, read as stored now, and records what happened on the group or the message. */
+async function deliver(client: Client, group: ScheduledGroup): Promise<SendResult> {
+  const guild = client.guilds.cache.get(group.guildId);
+  const resolve: Resolve = emojiResolver(client, guild);
+  const fits = (m: ScheduledMessage) => !checkMessage(group.design, m, resolve).problem;
+  const selection = selectNext(group, fits);
+  if (!selection) {
+    const left = group.messages.filter(m => !m.refused);
+    const detail = group.messages.length === 0 || left.some(fits) ? DETAIL.noMessage
+      : left.length === 0 ? DETAIL.allRefused
+      : DETAIL.noneFits;
+    return { sent: false, reason: 'no_message', detail };
+  }
+  const { message, inOrder } = selection;
+
+  if (!group.channelId) return groupFailure(group, 'no_channel', DETAIL.noChannel);
+
+  let channel: TextChannel | null;
+  try {
+    channel = await client.channels.fetch(group.channelId) as TextChannel | null;
+  } catch (error) {
+    const code = discordErrorCode(error);
+    if (code === UNKNOWN_CHANNEL) return groupFailure(group, 'channel_gone', DETAIL.channelGone);
+    if (code === MISSING_ACCESS || code === MISSING_PERMISSIONS) return groupFailure(group, 'no_access', DETAIL.noAccess(group.channelId));
+    return groupFailure(group, 'failed', DETAIL.failed(errorText(error)));
+  }
+  if (!channel || !channel.isTextBased() || !('send' in channel)) {
+    return groupFailure(group, 'channel_gone', DETAIL.channelGone);
+  }
+
+  let posted: Message;
+  try {
+    const allowedMentions = allowedMentionsFor(postTexts(group.design, message), roleMentionable(guild));
+    posted = await channel.send(toCreateOptions(composeMessage(group.design, message.content, message.image, resolve), allowedMentions));
+  } catch (error) {
+    const code = discordErrorCode(error);
+    if (code === UNKNOWN_CHANNEL) return groupFailure(group, 'channel_gone', DETAIL.channelGone);
+    if (code === MISSING_ACCESS || code === MISSING_PERMISSIONS) return groupFailure(group, 'no_access', DETAIL.noAccess(group.channelId));
+    if (discordErrorStatus(error) === 400) {
+      const detail = DETAIL.refused(errorText(error));
+      markMessageRefused(group.guildId, group.id, message.id, detail, inOrder);
+      console.error(`[Scheduled] Group ${group.id} message ${message.id} refused: ${errorText(error)}`);
+      return { sent: false, reason: 'refused', detail, messageId: message.id };
+    }
+    return groupFailure(group, 'failed', DETAIL.failed(errorText(error)));
+  }
+
+  if (group.autoPin) {
+    await handleAutoPin(client, channel, group, posted);
+  }
+  markMessageSent(group.guildId, group.id, message.id, inOrder);
+  return { sent: true, messageId: message.id, postedId: posted.id };
+}
+
+/** A timer fired: read the group fresh, send unless it is a draft, paused or gone, and set the next timer. */
+async function runTimer(client: Client, guildId: string, groupId: string): Promise<void> {
+  groupTimers.delete(groupId);
 
   try {
-    const channel = await client.channels.fetch(group.channelId) as TextChannel | null;
-    if (!channel || !channel.isTextBased()) {
-      console.error(`[Scheduled] Channel ${group.channelId} not found for group ${group.id}`);
+    const group = getGroup(guildId, groupId);
+    if (!group || isDraft(group) || !group.enabled || !group.nextSendAt) return;
+    if (group.nextSendAt > Date.now() + 1000) {
+      scheduleGroup(client, group);
       return;
     }
 
-    // Select next message
-    const message = selectNextMessage(group);
-    if (!message) {
-      // No more messages (loop disabled and all messages sent)
-      updateGroup(group.guildId, group.id, { enabled: false });
+    const result = await deliver(client, group);
+
+    if (!result.sent && result.reason === 'no_message' && !group.loop && result.detail === DETAIL.noMessage) {
+      updateGroup(guildId, groupId, { enabled: false, nextSendAt: null });
       return;
     }
-
-    // Build message with design applied
-    const guild = channel.guild;
-    const messageOptions = buildMessageWithDesign(message.content, group.design, message.image, client, guild);
-
-    // Send the message
-    const sentMessage = await channel.send(messageOptions);
-
-    // Handle auto-pin
-    if (group.autoPin) {
-      await handleAutoPin(client, channel, group, sentMessage);
+    if (!result.sent && result.reason === 'no_message') {
+      setGroupError(guildId, groupId, result.detail);
     }
 
-    // Mark message as sent
-    markMessageSent(group.guildId, group.id, message.id);
-
-    // Calculate next send time
-    const nextSendAt = calculateNextSend(group.schedule, Date.now());
-
-    // Update and continue scheduling
-    const updatedGroup = updateGroup(group.guildId, group.id, { nextSendAt });
-
-    if (updatedGroup && updatedGroup.enabled && nextSendAt) {
-      scheduleGroup(client, updatedGroup);
-    }
+    const after = getGroup(guildId, groupId);
+    if (!after) return;
+    const nextSendAt = calculateNextSend(after.schedule, Date.now());
+    const updated = updateGroup(guildId, groupId, { nextSendAt });
+    if (updated) scheduleGroup(client, updated);
   } catch (error) {
-    console.error('[Scheduled] Send scheduled message error:', error);
-  }
-}
-
-export function cancelGroup(groupId: string): void {
-  const timer = groupTimers.get(groupId);
-  if (timer) {
-    clearTimeout(timer);
-    groupTimers.delete(groupId);
+    console.error(`[Scheduled] Timer of group ${groupId} failed:`, error);
   }
 }
 
 /**
- * Send a scheduled message immediately (Send Now feature)
+ * Send the group's next message now (Send Now), and say what happened.
  * @param skipNext - If true, push the next scheduled time by one interval
  */
-export async function sendNow(client: Client, group: ScheduledGroup, skipNext: boolean = false): Promise<boolean> {
+export async function sendNow(client: Client, guildId: string, groupId: string, skipNext: boolean = false): Promise<SendResult> {
+  const group = getGroup(guildId, groupId);
+  if (!group) return { sent: false, reason: 'missing', detail: DETAIL.missing };
+  if (isDraft(group)) return { sent: false, reason: 'draft', detail: DETAIL.draft };
+  if (!group.enabled) return { sent: false, reason: 'paused', detail: DETAIL.paused };
+
+  let result: SendResult;
   try {
-    const channel = await client.channels.fetch(group.channelId) as TextChannel | null;
-    if (!channel || !channel.isTextBased()) {
-      console.error(`[Scheduled] Channel ${group.channelId} not found for group ${group.id}`);
-      return false;
-    }
-
-    // Select next message
-    const message = selectNextMessage(group);
-    if (!message) {
-      return false;
-    }
-
-    // Build message with design applied
-    const guild = channel.guild;
-    const messageOptions = buildMessageWithDesign(message.content, group.design, message.image, client, guild);
-
-    // Send the message
-    const sentMessage = await channel.send(messageOptions);
-
-    // Handle auto-pin
-    if (group.autoPin) {
-      await handleAutoPin(client, channel, group, sentMessage);
-    }
-
-    // Mark message as sent
-    markMessageSent(group.guildId, group.id, message.id);
-
-    // If skipNext is true, recalculate the next send time from the CURRENT nextSendAt
-    // This pushes the schedule forward by one interval (skips the upcoming scheduled time)
-    if (skipNext && group.enabled) {
-      const newNextSendAt = calculateNextSend(group.schedule, group.nextSendAt || Date.now());
-      updateGroup(group.guildId, group.id, { nextSendAt: newNextSendAt });
-
-      // Reschedule the timer
-      const updatedGroup = getGroup(group.guildId, group.id);
-      if (updatedGroup) {
-        cancelGroup(group.id);
-        scheduleGroup(client, updatedGroup);
-      }
-    }
-
-    return true;
+    result = await deliver(client, group);
   } catch (error) {
     console.error('[Scheduled] Send now error:', error);
-    return false;
+    return { sent: false, reason: 'failed', detail: DETAIL.failed(errorText(error)) };
   }
+
+  // Skip counts from the current nextSendAt, which pushes the schedule one interval on
+  if (result.sent && skipNext && group.enabled) {
+    const newNextSendAt = calculateNextSend(group.schedule, group.nextSendAt || Date.now());
+    const updated = updateGroup(guildId, groupId, { nextSendAt: newNextSendAt });
+    if (updated) scheduleGroup(client, updated);
+  }
+
+  return result;
 }
 
 // ================== SCHEDULE CALCULATION ==================
@@ -595,6 +566,17 @@ function getLocalDayOfWeek(timestamp: number, utcOffset: number, minuteModifier:
   return localDate.getUTCDay();
 }
 
+/** Where an interval schedule's steps are counted from, so each send is one interval after the last one. */
+function anchorTime(schedule: ScheduledGroup['schedule'], fromTime: number): number {
+  return typeof schedule.startDate === 'number' && Number.isFinite(schedule.startDate) ? schedule.startDate : fromTime;
+}
+
+/** The first time after fromTime on the grid anchor + k * intervalMs; the anchor itself when it is still ahead. */
+function nextOnGrid(anchor: number, intervalMs: number, fromTime: number): number {
+  if (anchor > fromTime) return anchor;
+  return anchor + (Math.floor((fromTime - anchor) / intervalMs) + 1) * intervalMs;
+}
+
 export function calculateNextSend(schedule: ScheduledGroup['schedule'], fromTime: number = Date.now()): number | null {
   const { type, timeHour, timeMinute, utcOffset, minuteModifier } = schedule;
   const now = new Date(fromTime);
@@ -603,23 +585,16 @@ export function calculateNextSend(schedule: ScheduledGroup['schedule'], fromTime
 
   switch (type) {
     case 'hourly': {
-      const intervalHours = schedule.intervalHours || 1;
-      // For hourly, start from the next occurrence of the target minute
-      nextDate = new Date(fromTime);
-      nextDate.setUTCSeconds(0, 0);
-
-      // Adjust minute to target, accounting for timezone
+      // The target minute in the hour the group was created, accounting for timezone
+      const anchor = new Date(anchorTime(schedule, fromTime));
+      anchor.setUTCSeconds(0, 0);
       const totalOffsetMinutes = utcOffset * 60 + minuteModifier;
       let targetMinuteUTC = timeMinute - (totalOffsetMinutes % 60);
       if (targetMinuteUTC < 0) targetMinuteUTC += 60;
       if (targetMinuteUTC >= 60) targetMinuteUTC -= 60;
+      anchor.setUTCMinutes(targetMinuteUTC);
 
-      nextDate.setUTCMinutes(targetMinuteUTC);
-
-      // Find next occurrence
-      while (nextDate.getTime() <= fromTime) {
-        nextDate.setTime(nextDate.getTime() + intervalHours * 60 * 60 * 1000);
-      }
+      nextDate = new Date(nextOnGrid(anchor.getTime(), intervalOf(schedule), fromTime));
       break;
     }
 
@@ -677,24 +652,9 @@ export function calculateNextSend(schedule: ScheduledGroup['schedule'], fromTime
     }
 
     case 'custom': {
-      const intervalMinutes = schedule.intervalMinutes || 0;
-      const intervalHours = schedule.intervalHours || 0;
-      const intervalDays = schedule.intervalDays || 0;
-
-      // Calculate total interval in milliseconds
-      const totalMs = (
-        (intervalDays * 24 * 60) +      // Days to minutes
-        (intervalHours * 60) +           // Hours to minutes
-        intervalMinutes                  // Minutes
-      ) * 60 * 1000;                     // Minutes to milliseconds
-
-      // If total is 0, default to 1 day
-      const actualMs = totalMs > 0 ? totalMs : 24 * 60 * 60 * 1000;
-
-      nextDate = localTimeToUTC(now, timeHour, timeMinute, utcOffset, minuteModifier);
-      while (nextDate.getTime() <= fromTime) {
-        nextDate.setTime(nextDate.getTime() + actualMs);
-      }
+      // The time of day on the day the group was created
+      const anchor = localTimeToUTC(new Date(anchorTime(schedule, fromTime)), timeHour, timeMinute, utcOffset, minuteModifier);
+      nextDate = new Date(nextOnGrid(anchor.getTime(), intervalOf(schedule), fromTime));
       break;
     }
 
@@ -721,15 +681,12 @@ export function initializeScheduler(client: Client): void {
   let groupCount = 0;
 
   for (const guildId of guildIds) {
-    // Schedule reminders
-    const reminders = getAllReminders(guildId);
-    for (const reminder of reminders) {
+    for (const reminder of getAllReminders(guildId)) {
       scheduleReminder(client, reminder);
       reminderCount++;
     }
 
-    // Schedule groups
-    const groups = getAllGroups(guildId).filter(g => g.enabled && g.nextSendAt);
+    const groups = getAllGroups(guildId).filter(g => !isDraft(g) && g.enabled && g.nextSendAt);
     for (const group of groups) {
       scheduleGroup(client, group);
       groupCount++;

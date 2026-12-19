@@ -1,251 +1,159 @@
 /**
  * Scheduled Messages - List Panel
  *
- * Main panel showing all scheduled message groups with pagination.
- * Uses ONE SectionBuilder per item to maximize capacity (40 component limit).
+ * Every group of the server, drafts among them, a page at a time; the page travels in the ids.
  */
 
-import {
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  ContainerBuilder,
-  SectionBuilder,
-  TextDisplayBuilder,
-  SeparatorBuilder,
-  SeparatorSpacingSize,
-  GatewayIntentBits,
-} from 'discord.js';
+import { ButtonBuilder, ButtonStyle, ContainerBuilder, GatewayIntentBits, SectionBuilder, TextDisplayBuilder } from 'discord.js';
 import { PanelOptions, PanelContext, PanelResponse } from '@bot/types/panelTypes';
-import {
-  createV2Response,
-  createContainer,
-  createText,
-  createSeparator,
-  createButton,
-  createButtonRow,
-  V2Colors,
-} from '@internal/utils/panel/v2';
+import { createV2Response, createContainer, createSeparator, createButton, createButtonRow, V2Colors } from '@internal/utils/panel/v2';
 
-import { getAllGroups, getUserTimezone } from '../utils/storage';
-import { getPanelState, updatePanelState, setEditingGroupId, setPendingGroup } from '../utils/pageState';
+import { createDraft, getAllGroups, getMaxGroups, getMaxMessagesPerGroup, getUserTimezone, isDraft } from '../utils/storage';
 import { ScheduledGroup } from '../types/scheduled';
-import { isGroupComplete, getCompletionProgress } from '../manager/selection';
+import { Resolve } from '../utils/checks';
+import { draftBlockers } from '../utils/typed';
 import { calculateNextSend, botLacksPinPermission } from '../manager/scheduler';
-import {
-  LIST_PANEL_ID,
-  GROUPS_PER_PAGE,
-  BTN,
-  STATUS_ICONS,
-} from './constants';
+import { BTN, DOT, GROUPS_PER_PAGE, LIST_PANEL_ID, PANEL_PERMISSIONS, STATUS_ICONS } from './constants';
+import { btnId, groupFor, groupName, groupState, inCode, isResponse, pageArg, parseAction, relative, resolverOf, said, serverOnly } from './common';
 
-/**
- * Get status icon and info line
- */
-function getStatusLine(group: ScheduledGroup, pinRefused: boolean): string {
+export const LIST_TEXT = {
+  empty: '**No scheduled message groups**\n\nCreate a group to send messages on a schedule.',
+  newOff: (max: number) => `New Group is off: this server allows ${max} groups, drafts included. Delete one first.`,
+  bulkOff: 'Bulk Edit All is off: there is no group yet.',
+  deleted: 'Group deleted.',
+};
+
+function totalPages(count: number, perPage: number): number {
+  return Math.max(1, Math.ceil(count / perPage));
+}
+
+export function listPageOf(guildId: string, groupId: string): number {
+  const index = getAllGroups(guildId).findIndex(g => g.id === groupId);
+  return index === -1 ? 1 : Math.floor(index / GROUPS_PER_PAGE) + 1;
+}
+
+function rowDetails(context: PanelContext, group: ScheduledGroup, groups: ScheduledGroup[], resolve: Resolve): string {
+  const count = group.messages.length;
+  const mode = group.selectionMode === 'random' ? `Random \`${group.randomOldestPercent}\`%` : 'Sequential';
+  const facts = `\`${count}\` message${count === 1 ? '' : 's'} ${DOT} ${mode}`;
+  if (isDraft(group)) {
+    const others = groups.filter(g => g.id !== group.id).map(g => g.name);
+    const blockers = draftBlockers(group, others, getMaxMessagesPerGroup(group.guildId), resolve);
+    if (blockers.length === 0) return `-# Ready to create ${DOT} ${facts}`;
+    const more = blockers.length > 2 ? ` (+${blockers.length - 2} more)` : '';
+    return `-# ${STATUS_ICONS.WARNING} ${inCode(blockers.slice(0, 2).join(' '), 150)}${more}`;
+  }
   const parts: string[] = [];
-
-  if (!group.enabled) {
-    parts.push(`${STATUS_ICONS.PAUSED} Paused`);
-  } else if (isGroupComplete(group)) {
-    parts.push(`${STATUS_ICONS.COMPLETE} Complete`);
-  } else {
-    // Always show next send time for active groups
-    const nextSend = group.nextSendAt || calculateNextSend(group.schedule);
-    if (nextSend) {
-      parts.push(`${STATUS_ICONS.ACTIVE} <t:${Math.floor(nextSend / 1000)}:R>`);
-    } else {
-      parts.push(`${STATUS_ICONS.ACTIVE} Active`);
-    }
+  if (group.lastError) parts.push(`${STATUS_ICONS.WARNING} ${said(group.lastError.reason, 120)} ${relative(group.lastError.at)}`);
+  if (group.enabled) {
+    const next = group.nextSendAt ?? calculateNextSend(group.schedule);
+    if (next) parts.push(`Next ${relative(next)}`);
   }
-
+  parts.push(facts);
   if (group.autoPin) {
-    parts.push(pinRefused ? `${STATUS_ICONS.PIN}${STATUS_ICONS.WARNING}` : STATUS_ICONS.PIN);
+    parts.push(botLacksPinPermission(context.client, group.guildId, group.channelId) ? `${STATUS_ICONS.PIN}${STATUS_ICONS.WARNING}` : STATUS_ICONS.PIN);
   }
-
-  return parts.join(' • ');
+  return `-# ${parts.join(` ${DOT} `)}`;
 }
 
-/**
- * Format group summary for list display
- */
-function formatGroupSummary(group: ScheduledGroup, pinRefused: boolean): { line1: string; line2: string } {
-  const msgCount = group.messages.length;
-  const selectionMode = group.selectionMode === 'random'
-    ? `Random ${group.randomOldestPercent}%`
-    : 'Sequential';
-
-  let progressStr = '';
-  if (!group.loop) {
-    const { sent, total } = getCompletionProgress(group);
-    progressStr = ` ${sent}/${total}`;
+function countsLine(groups: ScheduledGroup[]): string {
+  const counts = new Map<string, number>();
+  for (const group of groups) {
+    const { words } = groupState(group);
+    counts.set(words, (counts.get(words) ?? 0) + 1);
   }
-
-  const line1 = `**${group.name}** (${msgCount})${progressStr} • ${selectionMode}`;
-  const line2 = getStatusLine(group, pinRefused);
-
-  return { line1, line2 };
+  return [...counts.entries()].map(([words, n]) => `\`${n}\` ${words}`).join(` ${DOT} `);
 }
 
-/**
- * Build the list panel container
- */
-function buildListContainer(
-  context: PanelContext,
-  groups: ScheduledGroup[],
-  currentPage: number,
-  totalPages: number
-): ContainerBuilder {
-  const container = createContainer(V2Colors.primary);
-
-  // Title
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent('## Scheduled Messages')
+function pageRow(panelId: string, action: string, page: number, pages: number, ...extra: ButtonBuilder[]) {
+  return createButtonRow(
+    createButton(btnId(panelId, action, page - 1), '◀', ButtonStyle.Secondary).setDisabled(page <= 1),
+    createButton(btnId(panelId, `${action}_at`, page), `${page}/${pages}`, ButtonStyle.Secondary).setDisabled(true),
+    createButton(btnId(panelId, action, page + 1), '▶', ButtonStyle.Secondary).setDisabled(page >= pages),
+    ...extra,
   );
+}
 
+export function buildListView(context: PanelContext, requestedPage: number, noticeText?: string): PanelResponse {
+  const guildId = context.guildId!;
+  const groups = getAllGroups(guildId);
+  const pages = totalPages(groups.length, GROUPS_PER_PAGE);
+  const page = Math.min(Math.max(1, requestedPage), pages);
+  const resolve = resolverOf(context);
+  const maxGroups = getMaxGroups(guildId);
+  const atLimit = groups.length >= maxGroups;
+
+  const container: ContainerBuilder = createContainer(V2Colors.primary);
+  container.addTextDisplayComponents(new TextDisplayBuilder().setContent(
+    `## ${STATUS_ICONS.TITLE} Scheduled Messages\n-# \`${groups.length}\`/\`${maxGroups}\` groups${noticeText ? `\n${noticeText}` : ''}`
+  ));
   container.addSeparatorComponents(createSeparator());
 
-  // Empty state
   if (groups.length === 0) {
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        '**No scheduled message groups**\n\n' +
-        'Create a group to automatically send messages on a schedule.'
-      )
-    );
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(LIST_TEXT.empty));
   } else {
-    // Calculate pagination
-    const startIdx = (currentPage - 1) * GROUPS_PER_PAGE;
-    const endIdx = Math.min(startIdx + GROUPS_PER_PAGE, groups.length);
-    const pageGroups = groups.slice(startIdx, endIdx);
-
-    // Show groups as sections with Edit button (ONE section per group)
-    for (const group of pageGroups) {
-      const pinRefused = group.autoPin && botLacksPinPermission(context.client, group.guildId, group.channelId);
-      const { line1, line2 } = formatGroupSummary(group, pinRefused);
-
+    for (const group of groups.slice((page - 1) * GROUPS_PER_PAGE, page * GROUPS_PER_PAGE)) {
+      const state = groupState(group);
+      const draft = isDraft(group);
       container.addSectionComponents(
         new SectionBuilder()
-          .addTextDisplayComponents(
-            new TextDisplayBuilder().setContent(line1),
-            new TextDisplayBuilder().setContent(`-# ${line2}`)
-          )
+          .addTextDisplayComponents(new TextDisplayBuilder().setContent(
+            `### ${state.icon} ${groupName(group, resolve, 60)} ${DOT} ${state.words}\n${rowDetails(context, group, groups, resolve)}`
+          ))
           .setButtonAccessory(
-            new ButtonBuilder()
-              .setCustomId(`panel_${LIST_PANEL_ID}_btn_${BTN.EDIT}_${group.id}`)
-              .setLabel('Edit')
-              .setStyle(ButtonStyle.Secondary)
+            createButton(btnId(LIST_PANEL_ID, BTN.OPEN, group.id), draft ? 'Open' : 'View', ButtonStyle.Secondary)
           )
       );
     }
-
-    // Page indicator (always show for consistency)
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(`-# Page ${currentPage} of ${totalPages}`)
-    );
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${countsLine(groups)}\n-# Page ${page} of ${pages}`));
   }
 
   container.addSeparatorComponents(createSeparator());
-
-  // Action buttons
-  const actionButtons: ButtonBuilder[] = [];
-
-  // Pagination buttons (always show, disable at boundaries)
-  actionButtons.push(
-    createButton(`panel_${LIST_PANEL_ID}_btn_${BTN.PREV}`, '◀', ButtonStyle.Secondary)
-      .setDisabled(currentPage <= 1),
-    createButton(`panel_${LIST_PANEL_ID}_btn_${BTN.PAGE}`, `${currentPage}/${totalPages}`, ButtonStyle.Secondary)
-      .setDisabled(true),
-    createButton(`panel_${LIST_PANEL_ID}_btn_${BTN.NEXT}`, '▶', ButtonStyle.Secondary)
-      .setDisabled(currentPage >= totalPages)
-  );
-
-  container.addActionRowComponents(createButtonRow(...actionButtons));
-
-  // Second row: New Group + Bulk Edit
-  container.addActionRowComponents(
-    createButtonRow(
-      createButton(`panel_${LIST_PANEL_ID}_btn_${BTN.NEW}`, '+ New Group', ButtonStyle.Primary),
-      createButton(`panel_${LIST_PANEL_ID}_btn_${BTN.BULK_ALL}`, 'Bulk Edit All', ButtonStyle.Secondary)
-        .setDisabled(groups.length === 0)
-    )
-  );
-
-  return container;
-}
-
-/**
- * Build the list panel response
- */
-function buildListResponse(context: PanelContext): PanelResponse {
-  const guildId = context.guildId!;
-  const userId = context.userId;
-
-  const groups = getAllGroups(guildId);
-  const totalPages = Math.max(1, Math.ceil(groups.length / GROUPS_PER_PAGE));
-
-  // Get current page from state
-  let currentPage = getPanelState(guildId, userId).currentPage;
-  if (currentPage > totalPages) {
-    currentPage = totalPages;
-    updatePanelState(guildId, userId, { currentPage });
-  }
-
-  const container = buildListContainer(context, groups, currentPage, totalPages);
+  const reasons = [atLimit ? LIST_TEXT.newOff(maxGroups) : '', groups.length === 0 ? LIST_TEXT.bulkOff : ''].filter(Boolean);
+  if (reasons.length > 0) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(reasons.map(r => `-# ${r}`).join('\n')));
+  container.addActionRowComponents(pageRow(LIST_PANEL_ID, BTN.PAGE, page, pages));
+  container.addActionRowComponents(createButtonRow(
+    createButton(btnId(LIST_PANEL_ID, BTN.NEW, page), 'New Group', ButtonStyle.Success).setEmoji('➕').setDisabled(atLimit),
+    createButton(btnId(LIST_PANEL_ID, BTN.BULK_ALL, 1), 'Bulk Edit All', ButtonStyle.Secondary).setEmoji(STATUS_ICONS.BULK).setDisabled(groups.length === 0),
+  ));
   return createV2Response([container]);
 }
 
-/**
- * Build group selection view for bulk edit
- */
-function buildGroupSelectionView(context: PanelContext, groups: ScheduledGroup[]): PanelResponse {
-  const container = createContainer(V2Colors.primary);
+function buildBulkPicker(context: PanelContext, requestedPage: number): PanelResponse {
+  const groups = getAllGroups(context.guildId!);
+  const pages = totalPages(groups.length, GROUPS_PER_PAGE);
+  const page = Math.min(Math.max(1, requestedPage), pages);
+  const resolve = resolverOf(context);
 
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent('## Select Group to Bulk Edit')
-  );
-
-  container.addSeparatorComponents(createSeparator());
-
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent('Choose which group\'s messages you want to edit:')
-  );
-
-  // Show up to 5 groups as buttons
-  const displayGroups = groups.slice(0, 5);
-
-  for (const group of displayGroups) {
-    const msgCount = group.messages.length;
+  const container = createContainer(V2Colors.primary)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${STATUS_ICONS.BULK} Bulk Edit: pick a group\n-# Each group's messages are edited as one JSON list.`))
+    .addSeparatorComponents(createSeparator());
+  for (const group of groups.slice((page - 1) * GROUPS_PER_PAGE, page * GROUPS_PER_PAGE)) {
+    const state = groupState(group);
+    const count = group.messages.length;
     container.addSectionComponents(
       new SectionBuilder()
-        .addTextDisplayComponents(
-          new TextDisplayBuilder().setContent(`**${group.name}**`),
-          new TextDisplayBuilder().setContent(`-# ${msgCount} message${msgCount !== 1 ? 's' : ''}`)
-        )
-        .setButtonAccessory(
-          new ButtonBuilder()
-            .setCustomId(`panel_${LIST_PANEL_ID}_btn_${BTN.BULK_SELECT}_${group.id}`)
-            .setLabel('Edit')
-            .setStyle(ButtonStyle.Primary)
-        )
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(
+          `**${state.icon} ${groupName(group, resolve, 60)}**\n-# \`${count}\` message${count === 1 ? '' : 's'} ${DOT} ${state.words}`
+        ))
+        .setButtonAccessory(createButton(btnId(LIST_PANEL_ID, BTN.BULK_SELECT, group.id), 'Bulk Edit', ButtonStyle.Secondary).setEmoji(STATUS_ICONS.BULK))
     );
   }
-
-  if (groups.length > 5) {
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(`-# ... and ${groups.length - 5} more groups`)
-    );
-  }
-
+  container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# Page ${page} of ${pages}`));
   container.addSeparatorComponents(createSeparator());
-
-  container.addActionRowComponents(
-    createButtonRow(
-      createButton(`panel_${LIST_PANEL_ID}_btn_${BTN.CLOSE}`, 'Cancel', ButtonStyle.Secondary)
-    )
-  );
-
+  container.addActionRowComponents(pageRow(LIST_PANEL_ID, BTN.BULK_ALL, page, pages,
+    createButton(btnId(LIST_PANEL_ID, BTN.PAGE, 1), 'Back', ButtonStyle.Secondary)));
   return createV2Response([container]);
+}
+
+async function openEditor(context: PanelContext, group: ScheduledGroup, noticeText?: string): Promise<PanelResponse> {
+  const { buildEditorView } = await import('./editorView');
+  return buildEditorView(context, group, { notice: noticeText });
+}
+
+async function openBulk(context: PanelContext, group: ScheduledGroup): Promise<PanelResponse> {
+  const { buildBulkView } = await import('./bulkEdit');
+  return buildBulkView(context, group, 'l');
 }
 
 const listPanel: PanelOptions = {
@@ -260,115 +168,43 @@ const listPanel: PanelOptions = {
 
   panelScope: 'guild',
   requiredIntents: [GatewayIntentBits.Guilds],
+  requiredPermissions: PANEL_PERMISSIONS,
 
   callback: async (context: PanelContext): Promise<PanelResponse> => {
-    if (!context.guildId) {
-      return createV2Response([
-        createContainer(V2Colors.danger)
-          .addTextDisplayComponents(createText('## Error'))
-          .addTextDisplayComponents(createText('This panel can only be used in a server.'))
-      ]);
-    }
-
-    return buildListResponse(context);
+    if (!context.guildId) return serverOnly();
+    return buildListView(context, 1);
   },
 
   handleButton: async (context: PanelContext, buttonId: string): Promise<PanelResponse> => {
-    const guildId = context.guildId!;
-    const userId = context.userId;
-    const state = getPanelState(guildId, userId);
+    if (!context.guildId) return serverOnly();
+    const { action, args } = parseAction(buttonId);
+    const guildId = context.guildId;
 
-    // Handle pagination
-    if (buttonId === BTN.PREV) {
-      updatePanelState(guildId, userId, { currentPage: Math.max(1, state.currentPage - 1) });
-      return buildListResponse(context);
-    }
-
-    if (buttonId === BTN.NEXT) {
-      const groups = getAllGroups(guildId);
-      const totalPages = Math.ceil(groups.length / GROUPS_PER_PAGE);
-      updatePanelState(guildId, userId, { currentPage: Math.min(totalPages, state.currentPage + 1) });
-      return buildListResponse(context);
-    }
-
-    // Handle new group
-    if (buttonId === BTN.NEW) {
-      setEditingGroupId(guildId, userId, undefined);
-
-      // Get user's timezone from timestamp module (if available)
-      const userTz = getUserTimezone(userId);
-
-      // Default to current channel
-      const currentChannelId = context.interaction?.channelId || '';
-
-      setPendingGroup(guildId, userId, {
-        name: '',
-        enabled: true,
-        channelId: currentChannelId,
-        messages: [],
-        selectionMode: 'sequential',
-        randomOldestPercent: 30,
-        loop: true,
-        currentIndex: 0,
-        autoPin: false,
-        schedule: {
-          type: 'daily',
-          timeHour: 9,
-          timeMinute: 0,
-          startDate: Date.now(),
-          utcOffset: userTz.utcOffset,
-          minuteModifier: userTz.minuteModifier,
-        },
+    if (action === BTN.NEW) {
+      const timezone = getUserTimezone(context.userId);
+      const channelId = context.accessMethod === 'web_ui' ? '' : (context.interaction?.channelId ?? '');
+      const draft = createDraft(guildId, {
+        channelId,
+        schedule: { type: 'daily', timeHour: 9, timeMinute: 0, startDate: Date.now(), utcOffset: timezone.utcOffset, minuteModifier: timezone.minuteModifier },
       });
-
-      // Navigate to editor panel
-      const editorPanel = await import('./editor');
-      return editorPanel.default.callback(context);
+      if (!draft) return buildListView(context, pageArg(args[0]), `${STATUS_ICONS.WARNING} Nothing was made: ${LIST_TEXT.newOff(getMaxGroups(guildId))}`);
+      return openEditor(context, draft);
     }
 
-    // Handle edit group
-    if (buttonId.startsWith(`${BTN.EDIT}_`)) {
-      const groupId = buttonId.replace(`${BTN.EDIT}_`, '');
-      setEditingGroupId(guildId, userId, groupId);
-      setPendingGroup(guildId, userId, undefined);
-
-      const editorPanel = await import('./editor');
-      return editorPanel.default.callback(context);
+    if (action === BTN.OPEN || action === BTN.BULK_SELECT) {
+      const found = groupFor(context, args[0]);
+      if (isResponse(found)) return found;
+      return action === BTN.OPEN ? openEditor(context, found) : openBulk(context, found);
     }
 
-    // Handle bulk edit all - show group selection first
-    if (buttonId === BTN.BULK_ALL) {
+    if (action === BTN.BULK_ALL) {
       const groups = getAllGroups(guildId);
-      if (groups.length === 1) {
-        // Only one group, go directly to it
-        const groupId = groups[0].id;
-        setEditingGroupId(guildId, userId, groupId);  // Set page state as backup
-        context.data = { groupId, isNew: false, source: 'list' };
-        const bulkPanel = await import('./bulkEdit');
-        return bulkPanel.default.callback(context);
-      } else if (groups.length > 1) {
-        // Multiple groups - show selection view
-        return buildGroupSelectionView(context, groups);
-      }
-      // No groups - shouldn't happen since button is disabled when empty
-      return buildListResponse(context);
+      if (groups.length === 1) return openBulk(context, groups[0]);
+      if (groups.length === 0) return buildListView(context, 1, `${STATUS_ICONS.WARNING} ${LIST_TEXT.bulkOff}`);
+      return buildBulkPicker(context, pageArg(args[0]));
     }
 
-    // Handle group selection for bulk edit
-    if (buttonId.startsWith(`${BTN.BULK_SELECT}_`)) {
-      const groupId = buttonId.replace(`${BTN.BULK_SELECT}_`, '');
-      setEditingGroupId(guildId, userId, groupId);  // Set page state as backup
-      context.data = { groupId, isNew: false, source: 'list' };
-      const bulkPanel = await import('./bulkEdit');
-      return bulkPanel.default.callback(context);
-    }
-
-    // Handle close/cancel
-    if (buttonId === BTN.CLOSE) {
-      return buildListResponse(context);
-    }
-
-    return buildListResponse(context);
+    return buildListView(context, pageArg(args[0]));
   },
 };
 

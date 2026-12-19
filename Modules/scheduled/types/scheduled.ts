@@ -1,3 +1,8 @@
+export interface SendProblem {
+  reason: string;
+  at: number;
+}
+
 // Reminder Types
 
 export interface UserReminder {
@@ -9,11 +14,15 @@ export interface UserReminder {
   message: string;        // User's reminder text
   createdAt: number;      // Unix ms
   triggerAt: number;      // Unix ms
+  // The last delivery that failed; the reminder is kept and tried again at the bot's next start
+  lastError?: SendProblem;
 }
 
 export interface ReminderStorage {
   reminders: UserReminder[];
 }
+
+export type EmbedBehavior = 'never' | 'with_perms' | 'always';
 
 // Scheduled Messages Types
 
@@ -21,8 +30,14 @@ export interface ScheduledGroup {
   id: string;
   guildId: string;
   name: string;
+  // A draft never sends; enabled holds what it will be once created
+  draft?: boolean;
   enabled: boolean;
   channelId: string;
+  // The last send that failed for the whole group (channel gone, no access); cleared by a good send
+  lastError?: SendProblem;
+  // What was typed in a form that cannot be used; the value in force stays in its own field
+  invalid?: GroupTyped;
 
   // Messages
   messages: ScheduledMessage[];
@@ -41,6 +56,8 @@ export interface ScheduledGroup {
 
   // Schedule
   schedule: ScheduleConfig;
+  // A draft's Schedule panel was saved at least once
+  scheduleSaved?: boolean;
 
   // Timestamps
   createdAt: number;
@@ -61,6 +78,47 @@ export interface ScheduledMessage {
   // Queue system
   forceNext?: boolean;       // If true, this message is forced to be next (only one at a time)
   queuePosition?: number;    // Queue position (lower = earlier in queue, 0 = not queued)
+
+  // Discord refused this message; it is skipped until its text or image changes
+  refused?: SendProblem;
+
+  // What was typed in Edit Message that cannot be used; the text, image or count in force stays
+  invalid?: MessageTyped;
+
+  // The person who saved the text had Mention Everyone in the group's channel then; left out means they had not
+  mentionRight?: true;
+}
+
+export type DesignText = 'title' | 'prefix' | 'footer';
+
+/** Text typed in a group's forms that cannot be used, kept as typed until it is fixed or discarded. */
+export interface GroupTyped {
+  name?: string;
+  time?: string;
+  interval?: string;
+  dayOfMonth?: string;
+  randomPercent?: string;
+  // An Add Message that could not be added
+  newContent?: string;
+  newImage?: string;
+  // A Bulk Edit list that could not be saved, and the messagesVersion of the list it was typed over
+  bulk?: string;
+  bulkVersion?: string;
+}
+
+export interface MessageTyped {
+  content?: string;
+  image?: string;
+  sentCount?: string;
+}
+
+/** One entry of a list that replaces a group's messages (Bulk Edit). */
+export interface MessageEntry {
+  id?: string;
+  content: string;
+  // Left out (undefined) keeps a matched message's image; null removes it
+  image?: string | null;
+  sentCount?: number;
 }
 
 export interface ScheduleConfig {
@@ -70,10 +128,8 @@ export interface ScheduleConfig {
   timeHour: number;
   timeMinute: number;
 
-  // For hourly/custom intervals
-  intervalHours?: number;
-  intervalMinutes?: number;  // For custom: every X minutes
-  intervalDays?: number;
+  // For hourly and custom: the length between sends in ms
+  intervalMs?: number;
 
   // For weekly (0=Sun, 6=Sat)
   weekdays?: number[];
@@ -102,25 +158,16 @@ export interface MessageDesign {
   // Embed-only options
   color?: number;         // Embed color (hex as number)
   image?: string;         // Image URL at bottom of embed
+
+  // What was typed for a colour or an image that cannot be used; the value in force stays above
+  invalid?: { color?: string; image?: string };
+
+  // Which texts were saved by someone with Mention Everyone, as on a message
+  mentionRight?: { [K in DesignText]?: true };
 }
 
 export interface GroupStorage {
   groups: ScheduledGroup[];
 }
 
-// Panel State Types
-
 export type MessagesViewMode = 'detailed' | 'compact';
-
-export interface ScheduledPanelState {
-  currentPage: number;
-  messagesPage?: number;
-  messagesViewMode?: MessagesViewMode;
-  editingGroupId?: string;
-  pendingGroup?: Partial<ScheduledGroup>;
-  selectedMessageIndex?: number;
-}
-
-// Settings Types
-
-export type EmbedBehavior = 'never' | 'with_perms' | 'always';

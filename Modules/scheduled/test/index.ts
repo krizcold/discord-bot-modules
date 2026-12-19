@@ -1,0 +1,10 @@
+import './fakes';
+import './ids.test';
+import './panels.test';
+import './core.test';
+import './flows.test';
+import './limits.test';
+import './fixes.test';
+import './round9.test';
+import './reminder.test';
+import './colours.test';

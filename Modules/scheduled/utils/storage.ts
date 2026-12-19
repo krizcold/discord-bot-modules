@@ -4,24 +4,66 @@
 
 import { loadModuleData, saveModuleData } from '@internal/utils/dataManager';
 import { getModuleSetting } from '@internal/utils/settings/settingsStorage';
-import type { SettingValue } from '@bot/types/settingsTypes';
 import {
   UserReminder,
   ReminderStorage,
   ScheduledGroup,
   ScheduledMessage,
   GroupStorage,
+  GroupTyped,
+  MessageTyped,
   ScheduleConfig,
 } from '../types/scheduled';
+import { Resolve, checkImageUrl, checkMessage, checkMessageEntries, messagesVersion } from './checks';
 
 const MODULE_NAME = 'scheduled';
 const REMINDERS_FILE = 'reminders.json';
 const GROUPS_FILE = 'groups.json';
 
-// Settings helper
-function getSetting<T extends SettingValue>(key: string, guildId: string, defaultValue: T): T {
-  const value = getModuleSetting<T>(MODULE_NAME, key, guildId);
-  return value !== undefined ? value : defaultValue;
+// ================== SETTINGS ==================
+
+function numberSetting(key: string, guildId: string, fallback: number, min: number, max: number): number {
+  const value = getModuleSetting<number>(MODULE_NAME, key, guildId);
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : fallback;
+}
+
+function booleanSetting(key: string, guildId: string, fallback: boolean): boolean {
+  const value = getModuleSetting<boolean>(MODULE_NAME, key, guildId);
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+export function getMaxGroups(guildId: string): number {
+  return numberSetting('scheduled.maxGroups', guildId, 10, 1, 50);
+}
+
+export function getMaxMessagesPerGroup(guildId: string): number {
+  return numberSetting('scheduled.maxMessagesPerGroup', guildId, 100, 1, 500);
+}
+
+export function getDefaultRandomPercent(guildId: string): number {
+  return numberSetting('scheduled.randomPercent', guildId, 30, 0, 100);
+}
+
+export function getDefaultAutoPin(guildId: string): boolean {
+  return booleanSetting('scheduled.defaultAutoPin', guildId, false);
+}
+
+/** What the server's settings give a new group. */
+export function newGroupDefaults(guildId: string): Pick<ScheduledGroup, 'autoPin' | 'randomOldestPercent'> {
+  return { autoPin: getDefaultAutoPin(guildId), randomOldestPercent: getDefaultRandomPercent(guildId) };
+}
+
+export function getMaxRemindersPerUser(guildId: string): number {
+  return numberSetting('reminder.maxPerUser', guildId, 1, 0, 10);
+}
+
+export function getMaxReminderDuration(guildId: string): number {
+  return numberSetting('reminder.maxDuration', guildId, 1440, 1, 10080);
+}
+
+export function getBypassRoles(guildId: string): string[] {
+  const value = getModuleSetting<string[]>(MODULE_NAME, 'reminder.bypassRoles', guildId);
+  return Array.isArray(value) ? value.filter((role): role is string => typeof role === 'string') : [];
 }
 
 // ================== REMINDER STORAGE ==================
@@ -80,16 +122,14 @@ export function deleteReminder(guildId: string, reminderId: string): boolean {
   return true;
 }
 
-export function getMaxRemindersPerUser(guildId: string): number {
-  return getSetting('reminder.maxPerUser', guildId, 1);
-}
+/** Keeps a reminder whose delivery failed, with what went wrong and when. */
+export function setReminderError(guildId: string, reminderId: string, reason: string): void {
+  const storage = loadReminders(guildId);
+  const reminder = storage.reminders.find(r => r.id === reminderId);
+  if (!reminder) return;
 
-export function getMaxReminderDuration(guildId: string): number {
-  return getSetting('reminder.maxDuration', guildId, 1440);
-}
-
-export function getBypassRoles(guildId: string): string[] {
-  return getSetting('reminder.bypassRoles', guildId, [] as string[]);
+  reminder.lastError = { reason, at: Date.now() };
+  saveReminders(guildId, storage);
 }
 
 // ================== GROUP STORAGE ==================
@@ -115,46 +155,47 @@ export function getAllGroups(guildId: string): ScheduledGroup[] {
   return loadGroups(guildId).groups;
 }
 
+export function isDraft(group: Pick<ScheduledGroup, 'draft'>): boolean {
+  return group.draft === true;
+}
+
 export function getEnabledGroups(guildId: string): ScheduledGroup[] {
-  return getAllGroups(guildId).filter(g => g.enabled);
+  return getAllGroups(guildId).filter(g => g.enabled && !isDraft(g));
 }
 
 export function getGroup(guildId: string, groupId: string): ScheduledGroup | undefined {
   return getAllGroups(guildId).find(g => g.id === groupId);
 }
 
-export function createGroup(guildId: string, group: Partial<ScheduledGroup>): ScheduledGroup | null {
+/** Stores a new group as a draft at once; null when the server's group limit is reached (drafts count). */
+export function createDraft(guildId: string, fields: Partial<ScheduledGroup> = {}): ScheduledGroup | null {
   const storage = loadGroups(guildId);
-  const maxGroups = getSetting('scheduled.maxGroups', guildId, 10);
+  if (storage.groups.length >= getMaxGroups(guildId)) return null;
 
-  if (storage.groups.length >= maxGroups) {
-    return null;
-  }
-
-  const defaultAutoPin = getSetting('scheduled.defaultAutoPin', guildId, false);
-
-  const newGroup: ScheduledGroup = {
+  const defaults = newGroupDefaults(guildId);
+  const draft: ScheduledGroup = {
     id: generateId('grp'),
     guildId,
-    name: group.name || 'New Group',
-    enabled: group.enabled ?? true,
-    channelId: group.channelId || '',
-    messages: group.messages || [],
-    selectionMode: group.selectionMode || 'sequential',
-    randomOldestPercent: group.randomOldestPercent ?? getSetting('scheduled.randomPercent', guildId, 30),
-    loop: group.loop ?? true,  // Default to looping forever
-    currentIndex: group.currentIndex ?? 0,
-    autoPin: group.autoPin ?? defaultAutoPin,
-    schedule: group.schedule || createDefaultSchedule(),
+    name: fields.name ?? '',
+    draft: true,
+    enabled: fields.enabled ?? true,
+    channelId: fields.channelId ?? '',
+    messages: fields.messages ?? [],
+    selectionMode: fields.selectionMode ?? 'sequential',
+    randomOldestPercent: fields.randomOldestPercent ?? defaults.randomOldestPercent,
+    loop: fields.loop ?? true,
+    currentIndex: fields.currentIndex ?? 0,
+    autoPin: fields.autoPin ?? defaults.autoPin,
+    design: fields.design,
+    schedule: fields.schedule ?? createDefaultSchedule(),
     createdAt: Date.now(),
     lastSentAt: null,
     nextSendAt: null,
   };
 
-  storage.groups.push(newGroup);
+  storage.groups.push(draft);
   saveGroups(guildId, storage);
-
-  return newGroup;
+  return draft;
 }
 
 export function updateGroup(guildId: string, groupId: string, updates: Partial<ScheduledGroup>): ScheduledGroup | null {
@@ -172,6 +213,25 @@ export function updateGroup(guildId: string, groupId: string, updates: Partial<S
 
   saveGroups(guildId, storage);
   return storage.groups[index];
+}
+
+export type GroupField = Exclude<keyof ScheduledGroup, 'id' | 'guildId' | 'draft' | 'messages'>;
+
+/** Changes one field of a stored group, read fresh; null when the group is gone. */
+export function updateGroupField<K extends GroupField>(guildId: string, groupId: string, field: K, value: ScheduledGroup[K]): ScheduledGroup | null {
+  return updateGroup(guildId, groupId, { [field]: value } as Partial<ScheduledGroup>);
+}
+
+/** Turns a stored draft into a live group with the given next send; null when it is gone or not a draft. */
+export function markGroupLive(guildId: string, groupId: string, nextSendAt: number | null): ScheduledGroup | null {
+  const storage = loadGroups(guildId);
+  const group = storage.groups.find(g => g.id === groupId);
+  if (!group || !isDraft(group)) return null;
+
+  delete group.draft;
+  group.nextSendAt = group.enabled ? nextSendAt : null;
+  saveGroups(guildId, storage);
+  return group;
 }
 
 export function deleteGroup(guildId: string, groupId: string): boolean {
@@ -207,15 +267,90 @@ export function toggleAutoPin(guildId: string, groupId: string): boolean | null 
   return group.autoPin;
 }
 
-// ================== MESSAGE OPERATIONS ==================
+function mergeTyped<T extends object>(current: T | undefined, changes: { [K in keyof T]?: string | null }): T | undefined {
+  const next: Record<string, string> = { ...(current as Record<string, string> | undefined) };
+  for (const [key, value] of Object.entries(changes)) {
+    if (typeof value === 'string') next[key] = value;
+    else if (value === null) delete next[key];
+  }
+  return Object.keys(next).length > 0 ? (next as T) : undefined;
+}
 
-export function addMessage(guildId: string, groupId: string, content: string, image?: string): ScheduledMessage | null {
+/**
+ * Stores the values of a form that can be used and keeps what cannot as typed, in one write.
+ * A key set to null in typed drops what was kept for it; a key left out stays as it was.
+ */
+export function updateGroupTyped(
+  guildId: string,
+  groupId: string,
+  values: Partial<ScheduledGroup>,
+  typed: { [K in keyof GroupTyped]?: string | null },
+): ScheduledGroup | null {
   const storage = loadGroups(guildId);
   const group = storage.groups.find(g => g.id === groupId);
   if (!group) return null;
 
-  const maxMessages = getSetting('scheduled.maxMessagesPerGroup', guildId, 100);
-  if (group.messages.length >= maxMessages) return null;
+  Object.assign(group, values, { id: groupId, guildId });
+  const invalid = mergeTyped(group.invalid, typed);
+  if (invalid) group.invalid = invalid;
+  else delete group.invalid;
+  saveGroups(guildId, storage);
+  return group;
+}
+
+/** Keeps what was typed in Edit Message that cannot be used; null for a key drops it. */
+export function updateMessageTyped(
+  guildId: string,
+  groupId: string,
+  messageId: string,
+  typed: { [K in keyof MessageTyped]?: string | null },
+): boolean {
+  const storage = loadGroups(guildId);
+  const message = storage.groups.find(g => g.id === groupId)?.messages.find(m => m.id === messageId);
+  if (!message) return false;
+
+  const invalid = mergeTyped(message.invalid, typed);
+  if (invalid) message.invalid = invalid;
+  else delete message.invalid;
+  saveGroups(guildId, storage);
+  return true;
+}
+
+export function setGroupError(guildId: string, groupId: string, reason: string): void {
+  const storage = loadGroups(guildId);
+  const group = storage.groups.find(g => g.id === groupId);
+  if (!group) return;
+
+  group.lastError = { reason, at: Date.now() };
+  saveGroups(guildId, storage);
+}
+
+// ================== MESSAGE OPERATIONS ==================
+
+export type MessageWrite = { ok: true; message: ScheduledMessage } | { ok: false; reason: string };
+
+function groupGone(): { ok: false; reason: string } {
+  return { ok: false, reason: 'This group no longer exists.' };
+}
+
+/** Marks a message's text as saved with Mention Everyone, or not. */
+function markMention(message: ScheduledMessage, right: boolean | undefined): void {
+  if (right) message.mentionRight = true;
+  else delete message.mentionRight;
+}
+
+export function addMessage(guildId: string, groupId: string, content: string, image?: string, resolve?: Resolve, mentionRight = false): MessageWrite {
+  const storage = loadGroups(guildId);
+  const group = storage.groups.find(g => g.id === groupId);
+  if (!group) return groupGone();
+
+  const maxMessages = getMaxMessagesPerGroup(guildId);
+  if (group.messages.length >= maxMessages) {
+    return { ok: false, reason: `The group has ${group.messages.length} messages; this server allows ${maxMessages}.` };
+  }
+
+  const check = checkMessage(group.design, { content, image: image || undefined }, resolve);
+  if (check.problem) return { ok: false, reason: check.problem };
 
   const newMessage: ScheduledMessage = {
     id: generateId('msg'),
@@ -225,26 +360,143 @@ export function addMessage(guildId: string, groupId: string, content: string, im
     createdAt: Date.now(),
     image: image || undefined,
   };
+  markMention(newMessage, mentionRight);
 
   group.messages.push(newMessage);
   saveGroups(guildId, storage);
 
-  return newMessage;
+  return { ok: true, message: newMessage };
 }
 
-export function updateMessage(guildId: string, groupId: string, messageId: string, content: string, image?: string): ScheduledMessage | null {
+export function updateMessage(guildId: string, groupId: string, messageId: string, content: string, image?: string, resolve?: Resolve, mentionRight = false): MessageWrite {
   const storage = loadGroups(guildId);
   const group = storage.groups.find(g => g.id === groupId);
-  if (!group) return null;
+  if (!group) return groupGone();
 
   const message = group.messages.find(m => m.id === messageId);
-  if (!message) return null;
+  if (!message) return { ok: false, reason: 'This message no longer exists.' };
 
+  const check = checkMessage(group.design, { content, image: image || undefined }, resolve);
+  if (check.problem) return { ok: false, reason: check.problem };
+
+  if (message.content !== content || (message.image || undefined) !== (image || undefined)) {
+    message.refused = undefined;
+  }
   message.content = content;
   message.image = image || undefined;
+  markMention(message, mentionRight);
   saveGroups(guildId, storage);
 
-  return message;
+  return { ok: true, message };
+}
+
+/** Stores a usable image address on its own, whether or not the message's text fits the design now. */
+export function updateMessageImage(guildId: string, groupId: string, messageId: string, image: string | undefined): MessageWrite {
+  const storage = loadGroups(guildId);
+  const group = storage.groups.find(g => g.id === groupId);
+  if (!group) return groupGone();
+
+  const message = group.messages.find(m => m.id === messageId);
+  if (!message) return { ok: false, reason: 'This message no longer exists.' };
+
+  const problem = image ? checkImageUrl(image) : null;
+  if (problem) return { ok: false, reason: problem };
+
+  if ((message.image || undefined) !== (image || undefined)) message.refused = undefined;
+  message.image = image || undefined;
+  saveGroups(guildId, storage);
+  return { ok: true, message };
+}
+
+/** Brings a sequential position back inside a list that changed, keeping the next message when it is still there. */
+function positionAfterReplace(group: ScheduledGroup, oldMessages: ScheduledMessage[]): number {
+  const oldLength = oldMessages.length;
+  const newLength = group.messages.length;
+  if (newLength === 0) return 0;
+  if (oldLength === 0) return 0;
+  if (!group.loop && group.currentIndex >= oldLength) return newLength;
+
+  const next = oldMessages[group.currentIndex % oldLength];
+  const kept = group.messages.findIndex(m => m.id === next.id);
+  if (kept !== -1) return kept;
+  return Math.min(group.currentIndex % oldLength, newLength - 1);
+}
+
+export type ReplaceResult =
+  | { ok: true; group: ScheduledGroup }
+  | { ok: false; problems: string[]; changed?: boolean };
+
+/**
+ * Replaces a group's messages with a Bulk Edit list. An entry keeps a stored message's id, sent count, last sent
+ * time, created time and queue state when it names its id, else when its text equals a stored message not yet
+ * matched; any other entry is a new message. A given sentCount or image replaces the stored one, a left-out one keeps
+ * it, and an image of null or "" removes it. An entry whose text is unchanged keeps its Mention Everyone mark; a new
+ * or changed one takes mentionRight. With expectedVersion, a list that changed since the form opened
+ * (messagesVersion) is refused.
+ */
+export function replaceMessages(
+  guildId: string,
+  groupId: string,
+  data: unknown,
+  options: { expectedVersion?: string; resolve?: Resolve; mentionRight?: boolean } = {},
+): ReplaceResult {
+  const storage = loadGroups(guildId);
+  const group = storage.groups.find(g => g.id === groupId);
+  if (!group) return { ok: false, problems: ['This group no longer exists.'] };
+
+  if (options.expectedVersion !== undefined && options.expectedVersion !== messagesVersion(group)) {
+    return { ok: false, problems: ['The messages changed after this list was taken from them (a send or another admin); nothing was saved.'], changed: true };
+  }
+
+  const read = checkMessageEntries(data, { design: group.design, maxMessages: getMaxMessagesPerGroup(guildId), resolve: options.resolve });
+  if (!read.ok) return read;
+
+  const oldMessages = group.messages;
+  const unmatched = new Set(oldMessages.map(m => m.id));
+  const matchOf = read.entries.map(entry => {
+    if (entry.id && unmatched.has(entry.id)) {
+      unmatched.delete(entry.id);
+      return oldMessages.find(m => m.id === entry.id);
+    }
+    return undefined;
+  });
+  read.entries.forEach((entry, index) => {
+    if (matchOf[index]) return;
+    const sameText = oldMessages.find(m => unmatched.has(m.id) && m.content === entry.content);
+    if (sameText) {
+      unmatched.delete(sameText.id);
+      matchOf[index] = sameText;
+    }
+  });
+
+  const now = Date.now();
+  const usedIds = new Set(matchOf.filter((m): m is ScheduledMessage => !!m).map(m => m.id));
+  group.messages = read.entries.map((entry, index) => {
+    const old = matchOf[index];
+    if (old) {
+      const image = (entry.image === undefined ? old.image : entry.image) || undefined;
+      const changed = old.content !== entry.content || (old.image || undefined) !== image;
+      const kept: ScheduledMessage = {
+        ...old,
+        content: entry.content,
+        image,
+        sentCount: entry.sentCount ?? old.sentCount,
+        refused: changed ? undefined : old.refused,
+      };
+      if (old.content !== entry.content) markMention(kept, options.mentionRight);
+      return kept;
+    }
+    let id = generateId('msg');
+    while (usedIds.has(id)) id = generateId('msg');
+    usedIds.add(id);
+    const added: ScheduledMessage = { id, content: entry.content, image: entry.image || undefined, sentCount: entry.sentCount ?? 0, lastSentAt: null, createdAt: now };
+    markMention(added, options.mentionRight);
+    return added;
+  });
+  group.currentIndex = positionAfterReplace(group, oldMessages);
+
+  saveGroups(guildId, storage);
+  return { ok: true, group };
 }
 
 export function deleteMessage(guildId: string, groupId: string, messageId: string): boolean {
@@ -266,7 +518,14 @@ export function deleteMessage(guildId: string, groupId: string, messageId: strin
   return true;
 }
 
-export function markMessageSent(guildId: string, groupId: string, messageId: string): void {
+/** Moves a sequential group past a message, from the list as stored now: a Bulk Edit may have reordered it during the send. */
+function advance(group: ScheduledGroup, message: ScheduledMessage, inOrder: boolean): void {
+  if (group.selectionMode !== 'sequential') return;
+  group.currentIndex = inOrder ? group.messages.indexOf(message) + 1 : group.currentIndex + 1;
+}
+
+/** Counts a posted message, moves the order on and clears the group's error. */
+export function markMessageSent(guildId: string, groupId: string, messageId: string, inOrder = true): void {
   const storage = loadGroups(guildId);
   const group = storage.groups.find(g => g.id === groupId);
   if (!group) return;
@@ -274,18 +533,32 @@ export function markMessageSent(guildId: string, groupId: string, messageId: str
   const message = group.messages.find(m => m.id === messageId);
   if (!message) return;
 
+  const now = Date.now();
   message.sentCount++;
-  message.lastSentAt = Date.now();
-  group.lastSentAt = Date.now();
+  message.lastSentAt = now;
+  group.lastSentAt = now;
+  group.lastError = undefined;
 
-  // Clear queue flags after sending
   message.forceNext = undefined;
   message.queuePosition = undefined;
+  advance(group, message, inOrder);
 
-  // Increment currentIndex for sequential mode
-  if (group.selectionMode === 'sequential') {
-    group.currentIndex++;
-  }
+  saveGroups(guildId, storage);
+}
+
+/** Marks a message Discord refused, and moves the group on to the next one. */
+export function markMessageRefused(guildId: string, groupId: string, messageId: string, reason: string, inOrder = true): void {
+  const storage = loadGroups(guildId);
+  const group = storage.groups.find(g => g.id === groupId);
+  if (!group) return;
+
+  const message = group.messages.find(m => m.id === messageId);
+  if (!message) return;
+
+  message.refused = { reason, at: Date.now() };
+  message.forceNext = undefined;
+  message.queuePosition = undefined;
+  advance(group, message, inOrder);
 
   saveGroups(guildId, storage);
 }
@@ -373,9 +646,11 @@ export function setMessageQueueStatus(
     message.forceNext = true;
     message.queuePosition = undefined;
   } else if (queueMode === 'queue') {
-    // Get the highest current queue position and add 1
-    const maxQueuePos = Math.max(0, ...group.messages.map(m => m.queuePosition || 0));
-    message.queuePosition = maxQueuePos + 1;
+    // A message already in the queue keeps its place
+    if (!(message.queuePosition && message.queuePosition > 0)) {
+      const maxQueuePos = Math.max(0, ...group.messages.map(m => m.queuePosition || 0));
+      message.queuePosition = maxQueuePos + 1;
+    }
     message.forceNext = undefined;
   }
 
@@ -442,12 +717,4 @@ export function groupNameExists(guildId: string, name: string, excludeId?: strin
   return getAllGroups(guildId).some(g =>
     g.name.toLowerCase() === name.toLowerCase() && g.id !== excludeId
   );
-}
-
-export function getMaxGroups(guildId: string): number {
-  return getSetting('scheduled.maxGroups', guildId, 10);
-}
-
-export function getMaxMessagesPerGroup(guildId: string): number {
-  return getSetting('scheduled.maxMessagesPerGroup', guildId, 100);
 }

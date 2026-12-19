@@ -116,7 +116,8 @@ const reminderCommand: CommandOptions = {
     if (!canBypass) {
       const maxPerUser = getMaxRemindersPerUser(guildId);
       if (maxPerUser > 0) {
-        const userReminders = getUserReminders(guildId, userId);
+        // A reminder whose delivery failed waits for the next start and does not hold the person's place
+        const userReminders = getUserReminders(guildId, userId).filter(r => !r.lastError);
         if (userReminders.length >= maxPerUser) {
           await interaction.reply({
             content: `You can only have ${maxPerUser} active reminder${maxPerUser === 1 ? '' : 's'} at a time.`,

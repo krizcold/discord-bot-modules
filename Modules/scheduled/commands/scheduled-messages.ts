@@ -9,7 +9,6 @@ import { Client } from 'discord.js';
 import { CommandOptions } from '@bot/types/commandTypes';
 import { getPanelManager } from '@internal/utils/panelManager';
 import { LIST_PANEL_ID } from '../panels/constants';
-import { initialize as initButtonHandlers } from '../handlers/buttons';
 import { initializeScheduler } from '../manager/scheduler';
 
 const scheduledMessagesCommand: CommandOptions = {
@@ -22,10 +21,6 @@ const scheduledMessagesCommand: CommandOptions = {
   requiredIntents: [GatewayIntentBits.Guilds],
 
   initialize: (client: Client): void => {
-    // Register button handlers for modals
-    initButtonHandlers(client);
-
-    // Initialize scheduler for existing reminders and groups
     initializeScheduler(client);
 
     console.log('[Scheduled] Module initialized');

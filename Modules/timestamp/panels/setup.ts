@@ -1,4 +1,4 @@
-// Timezone Setup Panel - Multi-Step Flow
+// Timezone Setup Panel - one page: a city or a UTC offset, stored on Save
 
 import {
   ActionRowBuilder,
@@ -14,359 +14,206 @@ import {
 import { PanelOptions, PanelContext, PanelResponse } from '@bot/types/panelTypes';
 import { createV2Response, V2Colors } from '@internal/utils/panel/v2';
 import { loadUserPrefs, saveUserPrefs, markSetupComplete } from '../utils/storage';
-import { generateUtcOptions, generateMinuteOptions, getUserCurrentTimeFromPrefs, getTimezoneDisplayFromPrefs } from '../utils/timeUtils';
-import { TIMEZONE_REGIONS, buildTimezoneOptions, getCurrentTimeInTimezone, getTimezoneOffsetString, getTimezoneDisplayName, getRegionFromTimezone } from '../utils/timezoneUtils';
-import { TimezoneMethod, TimezoneRegion, UserTimestampPrefs } from '../types/timestamp';
+import { generateUtcOptions, generateMinuteOptions, getUserCurrentTimeFromPrefs, getTimezoneDisplayFromPrefs, formatInputDisplay } from '../utils/timeUtils';
+import { MainToken, PageKind, PageToken, decodePage, encodeMain, encodePage, pickedPrefs, splitToken, zoneOfPrefs } from '../utils/panelIds';
+import { markPosted, postTimestamp, timestampText, unmarkPosted, wasPosted } from '../utils/posting';
+import { TIMEZONE_REGIONS, buildTimezoneOptions, getRegionFromTimezone } from '../utils/timezoneUtils';
+import { TimezoneRegion } from '../types/timestamp';
 
 const PANEL_ID = 'timestamp_setup';
 
-type SetupStep = 'method' | 'utc' | 'region' | 'city';
-
-interface SetupState {
-  step: SetupStep;
-  selectedMethod?: TimezoneMethod;
-  selectedRegion?: TimezoneRegion;
-  fromMainPanel: boolean;
+function buttonId(action: string, page: PageToken): string {
+  return `panel_${PANEL_ID}_btn_${action}_${encodePage(page)}`;
 }
 
-function getSetupState(context: PanelContext): SetupState {
-  return {
-    step: (context.data?.step as SetupStep) || 'method',
-    selectedMethod: context.data?.selectedMethod as TimezoneMethod | undefined,
-    selectedRegion: context.data?.selectedRegion as TimezoneRegion | undefined,
-    fromMainPanel: context.data?.fromMainPanel === true,
-  };
+function menuId(name: string, page: PageToken): string {
+  return `panel_${PANEL_ID}_dropdown_${name}_${encodePage(page)}`;
 }
 
-// ============================================================================
-// Step 1: Method Selection
-// ============================================================================
+function hasValues(page: PageToken): boolean {
+  return Object.keys(page.main.input).length > 0;
+}
 
-function buildMethodContainer(prefs: UserTimestampPrefs, state: SetupState): ContainerBuilder {
-  const currentTime = getUserCurrentTimeFromPrefs(prefs);
-  const tzDisplay = getTimezoneDisplayFromPrefs(prefs);
+function buildPage(context: PanelContext, page: PageToken): ContainerBuilder {
+  const picked = pickedPrefs(page.zone, loadUserPrefs(context.userId));
+  const container = new ContainerBuilder().setAccentColor(V2Colors.primary);
 
-  const container = new ContainerBuilder()
-    .setAccentColor(V2Colors.primary);
+  container.addTextDisplayComponents(new TextDisplayBuilder().setContent('## Timestamp Setup'));
 
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent('## Timestamp Setup')
-  );
-
+  const pending = page.kind === 'p' && hasValues(page)
+    ? `\n-# Once you save, the bot posts your timestamp of **${formatInputDisplay(page.main.input)}**.`
+    : '';
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-      `**Your Time: [[${currentTime}](https://time.is/)]**\n` +
-      `-# \`${tzDisplay}\`\n\n` +
-      `Choose how you want to set your timezone:`
+      picked
+        ? `**Your Time: [[${getUserCurrentTimeFromPrefs(picked)}](https://time.is/)]**\n` +
+          `-# \`${getTimezoneDisplayFromPrefs(picked)}\`\n\n` +
+          `*If this isn't your current time, pick another one below*` + pending
+        : `Choose how you want to set your timezone: by city, or by UTC offset.` + pending
     )
   );
 
-  container.addSeparatorComponents(
-    new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small)
-  );
-
-  // Method selection dropdown
-  const methodDropdown = new StringSelectMenuBuilder()
-    .setCustomId(`panel_${PANEL_ID}_dropdown_method`)
-    .setPlaceholder('Select timezone method')
-    .addOptions([
-      {
-        label: 'Custom UTC',
-        value: 'utc',
-        description: 'Manual UTC offset (you manage DST)',
-        emoji: '\u231A',
-        default: prefs.timezoneMethod === 'utc',
-      },
-      {
-        label: 'Region/City',
-        value: 'region',
-        description: 'Select by location (automatic DST)',
-        emoji: '\uD83C\uDF0D',
-        default: prefs.timezoneMethod === 'region',
-      },
-    ]);
-
-  container.addActionRowComponents(
-    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(methodDropdown)
-  );
-
-  // Buttons
-  const buttons: ButtonBuilder[] = [];
-
-  // Add Next button if user already has a selection (setupComplete or has a valid method set)
-  if (prefs.setupComplete) {
-    buttons.push(
-      new ButtonBuilder()
-        .setCustomId(`panel_${PANEL_ID}_btn_next_method`)
-        .setLabel('Next')
-        .setStyle(ButtonStyle.Primary)
-    );
-  }
-
-  if (state.fromMainPanel) {
-    buttons.push(
-      new ButtonBuilder()
-        .setCustomId(`panel_${PANEL_ID}_btn_back_main`)
-        .setLabel('Back')
-        .setStyle(ButtonStyle.Secondary)
-    );
-  } else {
-    buttons.push(
-      new ButtonBuilder()
-        .setCustomId(`panel_${PANEL_ID}_btn_cancel`)
-        .setLabel('Cancel')
-        .setStyle(ButtonStyle.Secondary)
-    );
-  }
-
-  container.addActionRowComponents(
-    new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons)
-  );
-
-  return container;
-}
-
-// ============================================================================
-// Step 2a: UTC Offset Selection
-// ============================================================================
-
-function buildUtcContainer(prefs: UserTimestampPrefs, state: SetupState): ContainerBuilder {
-  const currentTime = getUserCurrentTimeFromPrefs({ ...prefs, timezoneMethod: 'utc' });
-  const sign = prefs.utcOffset >= 0 ? '+' : '';
-  const offsetDisplay = prefs.minuteModifier > 0
-    ? `UTC${sign}${prefs.utcOffset}:${String(prefs.minuteModifier).padStart(2, '0')}`
-    : `UTC${sign}${prefs.utcOffset}`;
-
-  const container = new ContainerBuilder()
-    .setAccentColor(V2Colors.primary);
+  container.addSeparatorComponents(new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small));
 
   container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent('## Custom UTC Setup')
+    new TextDisplayBuilder().setContent('**🌍 Region/City**\n-# Select by location (automatic DST)')
   );
-
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(
-      `**Your Time: [[${currentTime}](https://time.is/)]**\n\n` +
-      `*If this isn't your current time, adjust the UTC offset below*`
+  container.addActionRowComponents(
+    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(menuId('region', page))
+        .setPlaceholder('Select your region')
+        .addOptions(
+          TIMEZONE_REGIONS.map(r => ({
+            label: r.label,
+            value: r.value,
+            description: r.description,
+            emoji: r.emoji,
+            default: r.value === page.region,
+          }))
+        )
     )
   );
 
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(`-# \`${offsetDisplay}\``)
-  );
-
-  container.addSeparatorComponents(
-    new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small)
-  );
-
-  // UTC dropdown
-  const utcOptions = generateUtcOptions().slice(0, 25);
-  const utcDropdown = new StringSelectMenuBuilder()
-    .setCustomId(`panel_${PANEL_ID}_dropdown_utc`)
-    .setPlaceholder('Select UTC timezone')
-    .addOptions(
-      utcOptions.map(opt => ({
-        label: opt.label,
-        value: opt.value,
-        description: opt.description,
-        default: opt.value === String(prefs.utcOffset),
-      }))
-    );
-  container.addActionRowComponents(
-    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(utcDropdown)
-  );
-
-  // Minute offset dropdown
-  const minuteOptions = generateMinuteOptions();
-  const minuteDropdown = new StringSelectMenuBuilder()
-    .setCustomId(`panel_${PANEL_ID}_dropdown_minute`)
-    .setPlaceholder('Minute offset (optional)')
-    .addOptions(
-      minuteOptions.map(opt => ({
-        label: opt.label,
-        value: opt.value,
-        description: opt.description,
-        default: opt.value === String(prefs.minuteModifier),
-      }))
-    );
-  container.addActionRowComponents(
-    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(minuteDropdown)
-  );
-
-  // Buttons
-  container.addActionRowComponents(
-    new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`panel_${PANEL_ID}_btn_confirm_utc`)
-        .setLabel('Save & Continue')
-        .setStyle(ButtonStyle.Success)
-        .setEmoji('\u2705'),
-      new ButtonBuilder()
-        .setCustomId(`panel_${PANEL_ID}_btn_back_method`)
-        .setLabel('Back')
-        .setStyle(ButtonStyle.Secondary)
-    )
-  );
-
-  return container;
-}
-
-// ============================================================================
-// Step 2b: Region Selection
-// ============================================================================
-
-function buildRegionContainer(prefs: UserTimestampPrefs, state: SetupState): ContainerBuilder {
-  const container = new ContainerBuilder()
-    .setAccentColor(V2Colors.primary);
-
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent('## Select Your Region')
-  );
-
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(
-      `Choose your continent/region to find your timezone.\n` +
-      `*This method automatically adjusts for Daylight Saving Time*`
-    )
-  );
-
-  container.addSeparatorComponents(
-    new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small)
-  );
-
-  // Region dropdown (7 options)
-  const regionDropdown = new StringSelectMenuBuilder()
-    .setCustomId(`panel_${PANEL_ID}_dropdown_region`)
-    .setPlaceholder('Select your region')
-    .addOptions(
-      TIMEZONE_REGIONS.map(r => ({
-        label: r.label,
-        value: r.value,
-        description: r.description,
-        emoji: r.emoji,
-      }))
-    );
-
-  container.addActionRowComponents(
-    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(regionDropdown)
-  );
-
-  // Buttons
-  container.addActionRowComponents(
-    new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`panel_${PANEL_ID}_btn_back_method`)
-        .setLabel('Back')
-        .setStyle(ButtonStyle.Secondary)
-    )
-  );
-
-  return container;
-}
-
-// ============================================================================
-// Step 3b: City Selection
-// ============================================================================
-
-function buildCityContainer(prefs: UserTimestampPrefs, state: SetupState): ContainerBuilder {
-  // Derive region from timezone if state.selectedRegion is undefined
-  const region = state.selectedRegion || (prefs.ianaTimezone ? getRegionFromTimezone(prefs.ianaTimezone) : undefined);
-
-  // Safety fallback - shouldn't happen but prevents crashes
-  if (!region) {
-    const container = new ContainerBuilder().setAccentColor(V2Colors.warning);
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent('## Error\nRegion not found. Please go back and select a region.')
-    );
+  if (page.region) {
+    const city = page.zone?.kind === 'city' ? page.zone.ianaTimezone : undefined;
     container.addActionRowComponents(
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder()
-          .setCustomId(`panel_${PANEL_ID}_btn_back_method`)
-          .setLabel('Back')
-          .setStyle(ButtonStyle.Secondary)
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(menuId('city', page))
+          .setPlaceholder('Select your city')
+          .addOptions(
+            buildTimezoneOptions(page.region).map(opt => ({
+              label: opt.label,
+              value: opt.value,
+              description: opt.description,
+              default: opt.value === city,
+            }))
+          )
       )
     );
-    return container;
   }
 
-  const regionLabel = TIMEZONE_REGIONS.find(r => r.value === region)?.label || region;
+  container.addSeparatorComponents(new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small));
 
-  const container = new ContainerBuilder()
-    .setAccentColor(V2Colors.primary);
-
+  const utc = page.zone?.kind === 'utc' ? page.zone : undefined;
   container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(`## Select City - ${regionLabel}`)
+    new TextDisplayBuilder().setContent('**⌚ Custom UTC**\n-# Manual UTC offset (you manage DST)')
+  );
+  container.addActionRowComponents(
+    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(menuId('utc', page))
+        .setPlaceholder('Select UTC timezone')
+        .addOptions(
+          generateUtcOptions().slice(0, 25).map(opt => ({
+            label: opt.label,
+            value: opt.value,
+            description: opt.description,
+            default: utc?.utcOffset !== undefined && opt.value === String(utc.utcOffset),
+          }))
+        )
+    )
+  );
+  container.addActionRowComponents(
+    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(menuId('minute', page))
+        .setPlaceholder('Minute offset (optional)')
+        .addOptions(
+          generateMinuteOptions().map(opt => ({
+            label: opt.label,
+            value: opt.value,
+            description: opt.description,
+            default: utc !== undefined && opt.value === String(utc.minuteModifier),
+          }))
+        )
+    )
   );
 
-  // Show current selection if any
-  if (prefs.ianaTimezone) {
-    const displayName = getTimezoneDisplayName(prefs.ianaTimezone);
-    const currentTime = getCurrentTimeInTimezone(prefs.ianaTimezone);
-    const offset = getTimezoneOffsetString(prefs.ianaTimezone);
+  container.addSeparatorComponents(new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small));
 
+  if (!picked) {
     container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `**Current: ${displayName}**\n` +
-        `Time: [[${currentTime}](https://time.is/)] \`${offset}\``
-      )
-    );
-  } else {
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(`Select your city/timezone below`)
+      new TextDisplayBuilder().setContent('-# ⚠️ Save is off: pick a city or a UTC offset first.')
     );
   }
 
-  container.addSeparatorComponents(
-    new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small)
-  );
-
-  // City dropdown (max 25 options)
-  const cityOptions = buildTimezoneOptions(region);
-  const cityDropdown = new StringSelectMenuBuilder()
-    .setCustomId(`panel_${PANEL_ID}_dropdown_city`)
-    .setPlaceholder('Select your city')
-    .addOptions(
-      cityOptions.map(opt => ({
-        label: opt.label,
-        value: opt.value,
-        description: opt.description,
-        default: opt.value === prefs.ianaTimezone,
-      }))
-    );
-
   container.addActionRowComponents(
-    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(cityDropdown)
-  );
-
-  // Buttons
-  const buttons: ButtonBuilder[] = [
-    new ButtonBuilder()
-      .setCustomId(`panel_${PANEL_ID}_btn_back_region`)
-      .setLabel('Back')
-      .setStyle(ButtonStyle.Secondary),
-  ];
-
-  // Only show confirm if a city is selected
-  if (prefs.ianaTimezone) {
-    buttons.unshift(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
-        .setCustomId(`panel_${PANEL_ID}_btn_confirm_region`)
-        .setLabel('Save & Continue')
+        .setCustomId(buttonId('save', page))
+        .setLabel('Save')
         .setStyle(ButtonStyle.Success)
-        .setEmoji('\u2705')
-    );
-  }
-
-  container.addActionRowComponents(
-    new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons)
+        .setEmoji('✅')
+        .setDisabled(!picked),
+      page.kind === 'b'
+        ? new ButtonBuilder()
+            .setCustomId(buttonId('back', page))
+            .setLabel('Back')
+            .setStyle(ButtonStyle.Secondary)
+        : new ButtonBuilder()
+            .setCustomId(buttonId('cancel', page))
+            .setLabel('Cancel')
+            .setStyle(ButtonStyle.Secondary)
+            .setEmoji('❌')
+    )
   );
 
   return container;
 }
 
-// ============================================================================
-// Panel Definition
-// ============================================================================
+function drawPage(context: PanelContext, page: PageToken): PanelResponse {
+  return createV2Response([buildPage(context, page)]);
+}
+
+/** A new page; its first picks are the stored zone, if the person has one. */
+export function startPage(userId: string, kind: PageKind, main: MainToken, key = ''): PageToken {
+  const zone = zoneOfPrefs(loadUserPrefs(userId));
+  const region = zone?.kind === 'city' ? getRegionFromTimezone(zone.ianaTimezone) : undefined;
+  return { kind, key, zone, region, main };
+}
+
+export function openSetupPage(context: PanelContext, kind: PageKind, main: MainToken, key = ''): PanelResponse {
+  return drawPage(context, startPage(context.userId, kind, main, key));
+}
+
+async function openMain(context: PanelContext, main: MainToken): Promise<PanelResponse> {
+  const mainPanel = await import('./main');
+  context.data = { mainToken: encodeMain(main) };
+  return mainPanel.default.callback(context);
+}
+
+async function save(context: PanelContext, page: PageToken): Promise<PanelResponse> {
+  const picked = pickedPrefs(page.zone, loadUserPrefs(context.userId));
+  if (!picked) return drawPage(context, page);
+
+  if (page.kind === 'p' && wasPosted(page.key)) {
+    return {
+      closePanel: true,
+      notification: { type: 'info', message: 'This timestamp is already posted, and your time zone is saved.' },
+    };
+  }
+
+  saveUserPrefs(context.userId, picked);
+  const saved = markSetupComplete(context.userId);
+
+  if (page.kind !== 'p' || !hasValues(page)) return await openMain(context, page.main);
+
+  try {
+    markPosted(page.key);
+    await postTimestamp(context.interaction, timestampText(page.main.input, saved));
+    return { closePanel: true };
+  } catch (error) {
+    console.error('[Timestamp] Could not post the timestamp after the time zone was saved:', error);
+    unmarkPosted(page.key);
+    const response = await openMain(context, { input: page.main.input });
+    return {
+      ...response,
+      notification: { type: 'error', message: 'Your time zone is saved, but the timestamp could not be posted. Print Result shows it.' },
+    };
+  }
+}
 
 const setupPanel: PanelOptions = {
   id: PANEL_ID,
@@ -377,158 +224,55 @@ const setupPanel: PanelOptions = {
   requiredIntents: [GatewayIntentBits.Guilds],
 
   callback: async (context: PanelContext): Promise<PanelResponse> => {
-    const prefs = context.data?.prefs || loadUserPrefs(context.userId);
-    const state = getSetupState(context);
+    const page = typeof context.data?.pageToken === 'string' ? decodePage(context.data.pageToken) : null;
+    return page ? drawPage(context, page) : openSetupPage(context, 'm', { input: {} });
+  },
 
-    let container: ContainerBuilder;
+  handleDropdown: async (context: PanelContext, values: string[], pressedId?: string): Promise<PanelResponse> => {
+    const { action, token } = splitToken(pressedId, decodePage);
+    if (!token) return openSetupPage(context, 'm', { input: {} });
+    const page: PageToken = { ...token };
+    const value = values[0];
 
-    switch (state.step) {
-      case 'utc':
-        container = buildUtcContainer(prefs, state);
-        break;
+    switch (action) {
       case 'region':
-        container = buildRegionContainer(prefs, state);
+        if (TIMEZONE_REGIONS.some(r => r.value === value)) page.region = value as TimezoneRegion;
         break;
       case 'city':
-        container = buildCityContainer(prefs, state);
+        if (getRegionFromTimezone(value)) page.zone = { kind: 'city', ianaTimezone: value };
         break;
-      case 'method':
-      default:
-        container = buildMethodContainer(prefs, state);
-        break;
-    }
-
-    return createV2Response([container]);
-  },
-
-  handleDropdown: async (context: PanelContext, values: string[], dropdownId?: string): Promise<PanelResponse> => {
-    const prefs = loadUserPrefs(context.userId);
-    const state = getSetupState(context);
-
-    switch (dropdownId) {
-      case 'method': {
-        const method = values[0] as TimezoneMethod;
-        context.data = {
-          ...context.data,
-          step: method === 'utc' ? 'utc' : 'region',
-          selectedMethod: method,
-          fromMainPanel: state.fromMainPanel,
-        };
-        break;
-      }
-
       case 'utc': {
-        prefs.utcOffset = parseInt(values[0], 10);
-        saveUserPrefs(context.userId, prefs);
-        context.data = { ...context.data, step: 'utc', fromMainPanel: state.fromMainPanel };
+        const offset = parseInt(value, 10);
+        if (!isNaN(offset) && offset >= -12 && offset <= 14) {
+          page.zone = { kind: 'utc', utcOffset: offset, minuteModifier: page.zone?.kind === 'utc' ? page.zone.minuteModifier : 0 };
+        }
         break;
       }
-
       case 'minute': {
-        prefs.minuteModifier = parseInt(values[0], 10);
-        saveUserPrefs(context.userId, prefs);
-        context.data = { ...context.data, step: 'utc', fromMainPanel: state.fromMainPanel };
-        break;
-      }
-
-      case 'region': {
-        const region = values[0] as TimezoneRegion;
-        context.data = {
-          ...context.data,
-          step: 'city',
-          selectedRegion: region,
-          fromMainPanel: state.fromMainPanel,
-        };
-        break;
-      }
-
-      case 'city': {
-        prefs.ianaTimezone = values[0];
-        saveUserPrefs(context.userId, prefs);
-
-        // Derive region from the selected timezone as fallback
-        const region = state.selectedRegion || getRegionFromTimezone(values[0]);
-
-        context.data = {
-          ...context.data,
-          step: 'city',
-          selectedRegion: region,
-          fromMainPanel: state.fromMainPanel,
-        };
+        const minute = parseInt(value, 10);
+        if ([0, 15, 30, 45].includes(minute) && page.zone?.kind !== 'city') {
+          page.zone = { kind: 'utc', utcOffset: page.zone?.kind === 'utc' ? page.zone.utcOffset : undefined, minuteModifier: minute };
+        }
         break;
       }
     }
 
-    return await setupPanel.callback(context);
+    return drawPage(context, page);
   },
 
-  handleButton: async (context: PanelContext, buttonId: string): Promise<PanelResponse> => {
-    const prefs = loadUserPrefs(context.userId);
-    const state = getSetupState(context);
+  handleButton: async (context: PanelContext, pressedId: string): Promise<PanelResponse> => {
+    const { action, token } = splitToken(pressedId, decodePage);
+    if (!token) return openSetupPage(context, 'm', { input: {} });
 
-    switch (buttonId) {
-      case 'confirm_utc': {
-        // Save UTC method and mark complete
-        prefs.timezoneMethod = 'utc';
-        saveUserPrefs(context.userId, prefs);
-        markSetupComplete(context.userId);
-
-        // Redirect to main panel
-        const mainPanel = await import('./main');
-        return mainPanel.default.callback(context);
-      }
-
-      case 'confirm_region': {
-        // Save region method and mark complete
-        prefs.timezoneMethod = 'region';
-        saveUserPrefs(context.userId, prefs);
-        markSetupComplete(context.userId);
-
-        // Redirect to main panel
-        const mainPanel = await import('./main');
-        return mainPanel.default.callback(context);
-      }
-
-      case 'next_method': {
-        // Navigate to the appropriate step based on current method selection
-        const nextStep = prefs.timezoneMethod === 'utc' ? 'utc' : 'region';
-        context.data = {
-          ...context.data,
-          step: nextStep,
-          selectedMethod: prefs.timezoneMethod,
-          fromMainPanel: state.fromMainPanel,
-        };
-        return await setupPanel.callback(context);
-      }
-
-      case 'back_method': {
-        context.data = { ...context.data, step: 'method', fromMainPanel: state.fromMainPanel };
-        return await setupPanel.callback(context);
-      }
-
-      case 'back_region': {
-        context.data = {
-          ...context.data,
-          step: 'region',
-          selectedRegion: undefined,
-          fromMainPanel: state.fromMainPanel,
-        };
-        return await setupPanel.callback(context);
-      }
-
-      case 'back_main': {
-        // Go back to main panel
-        const mainPanel = await import('./main');
-        return mainPanel.default.callback(context);
-      }
-
-      case 'cancel': {
-        // Close the panel
+    switch (action) {
+      case 'save':
+        return await save(context, token);
+      case 'back':
+        return await openMain(context, token.main);
+      case 'cancel':
         return { closePanel: true };
-      }
-
       default:
-        return await setupPanel.callback(context);
+        return drawPage(context, token);
     }
   },
 };

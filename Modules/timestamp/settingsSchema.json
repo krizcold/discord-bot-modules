@@ -4,7 +4,7 @@
   "name": "Timestamp Generator",
   "description": "Configure default timezone and format settings for new users",
   "icon": "🕐",
-  "scope": "global",
+  "scope": "both",
 
   "sections": [
     {
@@ -77,6 +77,17 @@
       "description": "Prompt new users to configure their timezone on first use",
       "section": "behavior",
       "order": 1
+    },
+    "defaultTimezone": {
+      "type": "string",
+      "default": "UTC",
+      "label": "Default Time Zone",
+      "description": "Zone for a /timestamp run from a chat message by someone with no time zone set: UTC, an offset such as UTC+2 or UTC-3:30, or a name such as Europe/Madrid. A value the bot cannot read counts as UTC.",
+      "section": "behavior",
+      "order": 2,
+      "validation": {
+        "maxLength": 40
+      }
     }
   }
 }

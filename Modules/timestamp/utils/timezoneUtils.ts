@@ -132,12 +132,49 @@ export function getCurrentTimeInTimezone(ianaTimezone: string): string {
  */
 export function getTimezoneOffsetMinutes(ianaTimezone: string, forDate: Date = new Date()): number {
   try {
-    const utcDate = new Date(forDate.toLocaleString('en-US', { timeZone: 'UTC' }));
-    const tzDate = new Date(forDate.toLocaleString('en-US', { timeZone: ianaTimezone }));
-    return (tzDate.getTime() - utcDate.getTime()) / (1000 * 60);
+    const wall = wallClockInTimezone(ianaTimezone, forDate);
+    const wallMs = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second);
+    return Math.round((wallMs - Math.floor(forDate.getTime() / 1000) * 1000) / 60000);
   } catch {
     return 0;
   }
+}
+
+/** A moment as a clock in the given zone reads it; month is 1 to 12. */
+export type WallClock = Required<TimestampInput>;
+
+export function wallClockInTimezone(ianaTimezone: string, moment: Date = new Date()): WallClock {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: isValidTimezone(ianaTimezone) ? ianaTimezone : 'UTC',
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+  }).formatToParts(moment);
+  const read = (type: Intl.DateTimeFormatPartTypes) => parseInt(parts.find(p => p.type === type)?.value ?? '0', 10);
+  return {
+    year: read('year'),
+    month: read('month'),
+    day: read('day'),
+    hour: read('hour') % 24,
+    minute: read('minute'),
+    second: read('second'),
+  };
+}
+
+/** The values the person typed, with every other one taken from the present moment as their clock reads it. */
+export function fillInput(input: TimestampInput, nowWall: WallClock): WallClock {
+  return {
+    year: input.year ?? nowWall.year,
+    month: input.month ?? nowWall.month,
+    day: input.day ?? nowWall.day,
+    hour: input.hour ?? nowWall.hour,
+    minute: input.minute ?? nowWall.minute,
+    second: input.second ?? 0,
+  };
 }
 
 /**
@@ -181,41 +218,24 @@ export function buildTimezoneOptions(region: TimezoneRegion): TimezoneOption[] {
  */
 export function calculateUnixTimestampFromIANA(
   input: TimestampInput,
-  ianaTimezone: string
+  ianaTimezone: string,
+  now: Date = new Date()
 ): number {
-  const now = new Date();
+  const wall = fillInput(input, wallClockInTimezone(ianaTimezone, now));
+  const wallMs = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second);
 
-  const year = input.year ?? now.getFullYear();
-  const month = (input.month ?? (now.getMonth() + 1)) - 1; // JS months are 0-indexed
-  const day = input.day ?? now.getDate();
-  const hour = input.hour ?? now.getHours();
-  const minute = input.minute ?? now.getMinutes();
-  const second = input.second ?? 0;
-
-  // Create date string in ISO format (without timezone)
-  const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}`;
-
-  // Create a reference date to get the offset for that specific date/time
-  // This handles DST correctly because we get the offset for the target date
-  const referenceDate = new Date(dateStr + 'Z');
-  const offsetMinutes = getTimezoneOffsetMinutes(ianaTimezone, referenceDate);
-
-  // Calculate the UTC timestamp
-  // The user's input is in their local timezone, so we subtract the offset to get UTC
-  const utcTime = referenceDate.getTime() - (offsetMinutes * 60 * 1000);
+  // The zone's offset is read at the target moment, so a date across a DST change gets that date's offset
+  let utcTime = wallMs - getTimezoneOffsetMinutes(ianaTimezone, new Date(wallMs)) * 60 * 1000;
+  utcTime = wallMs - getTimezoneOffsetMinutes(ianaTimezone, new Date(utcTime)) * 60 * 1000;
 
   return Math.floor(utcTime / 1000);
 }
 
 /**
- * Get user's adjusted Date object based on IANA timezone
+ * The present moment shifted by the zone's offset: its UTC fields read as the person's clock
  */
-export function getUserAdjustedDateFromIANA(ianaTimezone: string): Date {
-  const now = new Date();
-  const offsetMinutes = getTimezoneOffsetMinutes(ianaTimezone);
-  const machineOffsetMinutes = -now.getTimezoneOffset();
-
-  return new Date(now.getTime() + ((offsetMinutes - machineOffsetMinutes) * 60 * 1000));
+export function getUserAdjustedDateFromIANA(ianaTimezone: string, now: Date = new Date()): Date {
+  return new Date(now.getTime() + getTimezoneOffsetMinutes(ianaTimezone, now) * 60 * 1000);
 }
 
 /**

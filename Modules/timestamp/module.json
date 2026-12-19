@@ -26,6 +26,14 @@
         "required": false,
         "scope": "global",
         "template": {}
+      },
+      {
+        "id": "postedTimestamps.json",
+        "name": "Posted Timestamps",
+        "description": "When each setup page opened by /timestamp with values posted its timestamp, so it posts once; kept for 7 days",
+        "required": false,
+        "scope": "global",
+        "template": {}
       }
     ]
   },

@@ -1,5 +1,4 @@
-// Timestamp Command - Direct output without panel
-// This command is designed to be triggered via message responses
+// Timestamp Command - posts the timestamp of the values; opens the setup page or the main panel when it needs one
 
 import {
   Client,
@@ -9,12 +8,57 @@ import {
   ApplicationCommandOptionType,
   ApplicationIntegrationType,
   InteractionContextType,
-  MessageFlags,
 } from 'discord.js';
 import { CommandOptions } from '@bot/types/commandTypes';
+import { getPanelManager } from '@internal/utils/panelManager';
 import { hasCompletedSetup, loadUserPrefs } from '../utils/storage';
-import { calculateUnixTimestampFromPrefs, determineSmartFormat, formatTimestamp } from '../utils/timeUtils';
+import { defaultZoneText, nowTimestampText, timestampText } from '../utils/posting';
+import { encodeMain, encodePage, shortKey } from '../utils/panelIds';
+import { startPage } from '../panels/setup';
 import { TimestampInput, MONTH_MAP, MONTH_NAMES } from '../types/timestamp';
+
+const MAIN_PANEL_ID = 'timestamp_main';
+const SETUP_PANEL_ID = 'timestamp_setup';
+
+export function readInput(interaction: ChatInputCommandInteraction): TimestampInput {
+  const input: TimestampInput = {};
+
+  const hour = interaction.options.getInteger('hour');
+  const minute = interaction.options.getInteger('minute');
+  const second = interaction.options.getInteger('second');
+  const day = interaction.options.getInteger('day');
+  const monthName = interaction.options.getString('month');
+  const year = interaction.options.getInteger('year');
+
+  if (hour !== null) input.hour = hour;
+  if (minute !== null) input.minute = minute;
+  if (second !== null) input.second = second;
+  if (day !== null) input.day = day;
+  if (monthName !== null && MONTH_MAP[monthName] !== undefined) input.month = MONTH_MAP[monthName];
+  if (year !== null) input.year = year;
+
+  return input;
+}
+
+/** The setup page, privately; Save posts the values when postValues is set, else opens the main panel with them. */
+export async function replyWithSetupPage(client: Client, interaction: any, input: TimestampInput, postValues: boolean): Promise<void> {
+  const panelManager = getPanelManager(client);
+  const context = panelManager.createDirectCommandContext(SETUP_PANEL_ID, interaction, client);
+  const page = postValues
+    ? startPage(context.userId, 'p', { input }, shortKey(String(interaction.id)))
+    : startPage(context.userId, 'm', { input });
+  context.data = { pageToken: encodePage(page) };
+  const response = await panelManager.handlePanelInteraction(context);
+  await interaction.reply(response);
+}
+
+export async function replyWithMainPanel(client: Client, interaction: any, input: TimestampInput): Promise<void> {
+  const panelManager = getPanelManager(client);
+  const context = panelManager.createDirectCommandContext(MAIN_PANEL_ID, interaction, client);
+  context.data = { mainToken: encodeMain({ input }) };
+  const response = await panelManager.handlePanelInteraction(context);
+  await interaction.reply(response);
+}
 
 const timestampCommand: CommandOptions = {
   name: 'timestamp',
@@ -85,48 +129,27 @@ const timestampCommand: CommandOptions = {
 
   callback: async (client: Client, interaction: CommandInteraction) => {
     const userId = interaction.user.id;
+    const input = readInput(interaction as ChatInputCommandInteraction);
+    const hasValues = Object.keys(input).length > 0;
+    // A Response Manager trigger passes a stand-in that carries the message and can only post publicly.
+    const fromMessage = 'message' in interaction;
 
-    // Check if user has completed setup
-    if (!hasCompletedSetup(userId)) {
-      await interaction.reply({
-        content: '⚠️ You need to configure your timezone first.\nUse `/timestamp-setup` to set up your UTC offset.',
-        flags: MessageFlags.Ephemeral,
-      });
+    if (hasCompletedSetup(userId)) {
+      if (!hasValues && !fromMessage) {
+        await replyWithMainPanel(client, interaction, input);
+        return;
+      }
+      await interaction.reply({ content: timestampText(input, loadUserPrefs(userId)), allowedMentions: { parse: [] } });
       return;
     }
 
-    // Cast to ChatInputCommandInteraction to access options
-    const chatInteraction = interaction as ChatInputCommandInteraction;
+    if (fromMessage) {
+      const content = hasValues ? defaultZoneText(input, interaction.guildId) : nowTimestampText();
+      await interaction.reply({ content, allowedMentions: { parse: [], repliedUser: false } });
+      return;
+    }
 
-    // Parse command options
-    const input: TimestampInput = {};
-
-    const hour = chatInteraction.options.getInteger('hour');
-    const minute = chatInteraction.options.getInteger('minute');
-    const second = chatInteraction.options.getInteger('second');
-    const day = chatInteraction.options.getInteger('day');
-    const monthName = chatInteraction.options.getString('month');
-    const year = chatInteraction.options.getInteger('year');
-
-    if (hour !== null) input.hour = hour;
-    if (minute !== null) input.minute = minute;
-    if (second !== null) input.second = second;
-    if (day !== null) input.day = day;
-    if (monthName !== null) input.month = MONTH_MAP[monthName];
-    if (year !== null) input.year = year;
-
-    // Get user preferences
-    const prefs = loadUserPrefs(userId);
-
-    // Calculate timestamp using unified function
-    const unixTimestamp = calculateUnixTimestampFromPrefs(input, prefs);
-
-    // Determine format based on input
-    const format = determineSmartFormat(input);
-
-    // Build and send the timestamp
-    const timestampStr = formatTimestamp(unixTimestamp, format);
-    await interaction.reply({ content: timestampStr });
+    await replyWithSetupPage(client, interaction, input, hasValues);
   },
 };
 

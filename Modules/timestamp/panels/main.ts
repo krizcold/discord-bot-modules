@@ -10,12 +10,18 @@ import {
   SeparatorBuilder,
   SeparatorSpacingSize,
   SectionBuilder,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
+  MessageFlags,
 } from 'discord.js';
 import { PanelOptions, PanelContext, PanelResponse } from '@bot/types/panelTypes';
 import { createV2Response, V2Colors } from '@internal/utils/panel/v2';
 import { loadUserPrefs, hasCompletedSetup } from '../utils/storage';
 import {
   calculateUnixTimestampFromPrefs,
+  fillInputFromPrefs,
+  getNowWallClockFromPrefs,
   getUserAdjustedDateFromPrefs,
   getTimezoneDisplayFromPrefs,
   formatDateTimeWithANSI,
@@ -33,7 +39,7 @@ import {
   TimeFormatOption,
   DateFormatOption,
 } from '../types/timestamp';
-import { storePanelState, getPanelState } from '../utils/panelState';
+import { MainToken, decodeMain, encodeMain, splitToken } from '../utils/panelIds';
 
 const PANEL_ID = 'timestamp_main';
 
@@ -54,29 +60,18 @@ function statusEmoji(status: ReturnType<typeof getTimeOptionStatus>, icon: strin
   return status === 'invalid' ? '⚠️' : status === 'combo' ? '🔗' : icon;
 }
 
-/**
- * Get session state from context or initialize defaults
- */
+/** The state a press carries in its id, or the one a caller passed as `mainToken`, else the defaults for the given values. */
 function getSessionState(context: PanelContext): TimestampSessionState {
-  // First check context data (for within-request state)
-  if (context.data?.state) {
-    return context.data.state;
-  }
+  const token: MainToken | null = typeof context.data?.mainToken === 'string' ? decodeMain(context.data.mainToken) : null;
+  if (token?.formats) return { input: token.input, ...token.formats };
 
-  // Then check persisted state (for cross-request state like relative toggle)
-  const persistedState = getPanelState(context.userId);
-  if (persistedState) {
-    return persistedState;
-  }
-
-  // Initialize new state
-  const input: TimestampInput = context.data?.input || {};
+  const input: TimestampInput = { ...(token?.input ?? context.data?.input ?? {}) };
 
   // If no input, use current time
   if (Object.keys(input).length === 0) {
-    const now = new Date();
-    input.hour = now.getHours();
-    input.minute = now.getMinutes();
+    const now = getNowWallClockFromPrefs(loadUserPrefs(context.userId));
+    input.hour = now.hour;
+    input.minute = now.minute;
     input.second = 0;
   }
 
@@ -90,6 +85,17 @@ function getSessionState(context: PanelContext): TimestampSessionState {
     dateFormat: hasDate ? 'long' : 'none',
     relative: false,
   };
+}
+
+export function mainStateToken(state: TimestampSessionState): string {
+  return encodeMain({
+    input: state.input,
+    formats: { timeFormat: state.timeFormat, dateFormat: state.dateFormat, relative: state.relative },
+  });
+}
+
+function buttonId(action: string, state: TimestampSessionState): string {
+  return `panel_${PANEL_ID}_btn_${action}_${mainStateToken(state)}`;
 }
 
 /**
@@ -108,31 +114,21 @@ function buildMainContainer(context: PanelContext, state: TimestampSessionState,
 
   // Get user's current time
   const userAdjustedTime = getUserAdjustedDateFromPrefs(prefs);
-  const userTimeStr = userAdjustedTime.toLocaleTimeString('en-GB', { hourCycle: 'h12' });
+  const userTimeStr = userAdjustedTime.toLocaleTimeString('en-GB', { timeZone: 'UTC', hourCycle: 'h12' });
   const timeLink = getTimeIsLink(userAdjustedTime);
 
-  // Build input date from state
   const now = new Date();
-  const inputDate = new Date(
-    state.input.year ?? now.getFullYear(),
-    (state.input.month ?? (now.getMonth() + 1)) - 1,
-    state.input.day ?? now.getDate(),
-    state.input.hour ?? now.getHours(),
-    state.input.minute ?? now.getMinutes(),
-    state.input.second ?? 0
-  );
-
-  // Calculate timestamp using unified function
-  const timestamp = calculateUnixTimestampFromPrefs(state.input, prefs);
+  const wall = fillInputFromPrefs(state.input, prefs, now);
+  const timestamp = calculateUnixTimestampFromPrefs(state.input, prefs, now);
 
   // Format raw input with ANSI
-  const timeText = inputDate.toLocaleTimeString('en-GB', { hour12: false });
+  const timeText = [wall.hour, wall.minute, wall.second].map(n => String(n).padStart(2, '0')).join(':');
   let formattedInput: string;
   if (isUsingDate(state.input)) {
     formattedInput = formatDateTimeWithANSI(
-      inputDate.getDate(),
-      inputDate.getMonth() + 1,
-      inputDate.getFullYear(),
+      wall.day,
+      wall.month,
+      wall.year,
       timeText
     );
   } else {
@@ -159,7 +155,7 @@ function buildMainContainer(context: PanelContext, state: TimestampSessionState,
       )
       .setButtonAccessory(
         new ButtonBuilder()
-          .setCustomId(`panel_${PANEL_ID}_btn_settings`)
+          .setCustomId(buttonId('settings', state))
           .setLabel('\u2699\uFE0F')
           .setStyle(ButtonStyle.Secondary)
       )
@@ -212,7 +208,7 @@ function addComponentsToContainer(container: ContainerBuilder, state: TimestampS
   const prefs = loadUserPrefs(context.userId);
   const tzDisplay = getTimezoneDisplayFromPrefs(prefs);
   const userAdjustedTime = getUserAdjustedDateFromPrefs(prefs);
-  const userTimeStr = userAdjustedTime.toLocaleTimeString('en-GB', { hourCycle: 'h12' });
+  const userTimeStr = userAdjustedTime.toLocaleTimeString('en-GB', { timeZone: 'UTC', hourCycle: 'h12' });
 
   container.addSeparatorComponents(
     new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small)
@@ -222,17 +218,17 @@ function addComponentsToContainer(container: ContainerBuilder, state: TimestampS
   container.addActionRowComponents(
     new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
-        .setCustomId('ts_edit_time')
+        .setCustomId(buttonId('edittime', state))
         .setLabel('Edit Time')
-        .setStyle(ButtonStyle.Primary)
+        .setStyle(ButtonStyle.Secondary)
         .setEmoji('🕐'),
       new ButtonBuilder()
-        .setCustomId('ts_edit_date')
+        .setCustomId(buttonId('editdate', state))
         .setLabel('Edit Date')
-        .setStyle(ButtonStyle.Primary)
+        .setStyle(ButtonStyle.Secondary)
         .setEmoji('📅'),
       new ButtonBuilder()
-        .setCustomId(`panel_${PANEL_ID}_btn_relative`)
+        .setCustomId(buttonId('relative', state))
         .setLabel(state.relative ? 'Relative: ON' : 'Relative: OFF')
         .setStyle(state.relative ? ButtonStyle.Success : ButtonStyle.Secondary)
         .setEmoji('🔄')
@@ -249,7 +245,7 @@ function addComponentsToContainer(container: ContainerBuilder, state: TimestampS
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         ...TIME_CHOICES.map(choice =>
           new ButtonBuilder()
-            .setCustomId(`panel_${PANEL_ID}_btn_time_${choice.value}`)
+            .setCustomId(buttonId(`time_${choice.value}`, state))
             .setLabel(choice.label)
             .setEmoji(statusEmoji(getTimeOptionStatus(choice.value, state.dateFormat), '🕐'))
             .setStyle(choice.value === state.timeFormat ? ButtonStyle.Success : ButtonStyle.Secondary)
@@ -265,7 +261,7 @@ function addComponentsToContainer(container: ContainerBuilder, state: TimestampS
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         ...DATE_CHOICES.map(choice =>
           new ButtonBuilder()
-            .setCustomId(`panel_${PANEL_ID}_btn_date_${choice.value}`)
+            .setCustomId(buttonId(`date_${choice.value}`, state))
             .setLabel(choice.label)
             .setEmoji(statusEmoji(getDateOptionStatus(choice.value, state.timeFormat), '📅'))
             .setStyle(choice.value === state.dateFormat ? ButtonStyle.Success : ButtonStyle.Secondary)
@@ -285,13 +281,13 @@ function addComponentsToContainer(container: ContainerBuilder, state: TimestampS
   container.addActionRowComponents(
     new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
-        .setCustomId('ts_print_result')
+        .setCustomId(buttonId('print', state))
         .setLabel('Print Result')
         .setStyle(ButtonStyle.Success)
         .setEmoji('✅')
         .setDisabled(!format),
       new ButtonBuilder()
-        .setCustomId(`panel_${PANEL_ID}_btn_cancel`)
+        .setCustomId(buttonId('cancel', state))
         .setLabel('Cancel')
         .setStyle(ButtonStyle.Secondary)
         .setEmoji('❌')
@@ -317,6 +313,40 @@ function buildMainPanelResponse(context: PanelContext, state: TimestampSessionSt
   return createV2Response([container]);
 }
 
+function field(id: string, label: string, value: number, required: boolean, maxLength: number): ActionRowBuilder<TextInputBuilder> {
+  return new ActionRowBuilder<TextInputBuilder>().addComponents(
+    new TextInputBuilder()
+      .setCustomId(id)
+      .setLabel(label)
+      .setStyle(TextInputStyle.Short)
+      .setValue(String(value))
+      .setRequired(required)
+      .setMaxLength(maxLength)
+  );
+}
+
+/** The Edit Time or Edit Date form, opened with the panel's values and the person's clock for the others. */
+function buildForm(kind: 'time' | 'date', state: TimestampSessionState, userId: string): ModalBuilder {
+  const now = getNowWallClockFromPrefs(loadUserPrefs(userId));
+  const input = state.input;
+  const modal = new ModalBuilder()
+    .setCustomId(`panel_${PANEL_ID}_modal_${kind}_${mainStateToken(state)}`)
+    .setTitle(kind === 'time' ? 'Edit Time' : 'Edit Date');
+
+  if (kind === 'time') {
+    return modal.addComponents(
+      field('hour', 'Hour (0-23)', input.hour ?? now.hour, true, 2),
+      field('minute', 'Minute (0-59)', input.minute ?? now.minute, true, 2),
+      field('second', 'Second (0-59)', input.second ?? 0, false, 2)
+    );
+  }
+  return modal.addComponents(
+    field('day', 'Day (1-31)', input.day ?? now.day, true, 2),
+    field('month', 'Month (1-12)', input.month ?? now.month, true, 2),
+    field('year', 'Year', input.year ?? now.year, true, 4)
+  );
+}
+
 const mainPanel: PanelOptions = {
   id: PANEL_ID,
   name: 'Timestamp Generator',
@@ -327,63 +357,76 @@ const mainPanel: PanelOptions = {
   requiredIntents: [GatewayIntentBits.Guilds],
 
   callback: async (context: PanelContext): Promise<PanelResponse> => {
-    // Check if user has completed setup
     if (!hasCompletedSetup(context.userId)) {
-      const setupPanel = await import('./setup');
-      context.data = { ...context.data, storedInput: context.data?.input };
-      return setupPanel.default.callback(context);
+      const setup = await import('./setup');
+      const token = typeof context.data?.mainToken === 'string' ? decodeMain(context.data.mainToken) : null;
+      return setup.openSetupPage(context, 'm', token ?? { input: { ...(context.data?.input ?? {}) } });
     }
 
+    return buildMainPanelResponse(context, getSessionState(context));
+  },
+
+  handleButton: async (context: PanelContext, pressedId: string): Promise<PanelResponse> => {
+    const { action, token } = splitToken(pressedId, decodeMain);
+    if (token) context.data = { ...context.data, mainToken: encodeMain(token) };
+    if (!hasCompletedSetup(context.userId)) return await mainPanel.callback(context);
     const state = getSessionState(context);
-    context.data = { ...context.data, state };
-    storePanelState(context.userId, state);
+
+    if (action === 'settings') {
+      const setup = await import('./setup');
+      return setup.openSetupPage(context, 'b', decodeMain(mainStateToken(state))!);
+    }
+
+    if (action === 'edittime' || action === 'editdate') {
+      return { modal: buildForm(action === 'edittime' ? 'time' : 'date', state, context.userId) };
+    }
+
+    if (action === 'print') {
+      const format = getFormatFromOptions(state.timeFormat, state.dateFormat, state.relative);
+      const timestamp = calculateUnixTimestampFromPrefs(state.input, loadUserPrefs(context.userId));
+      const content = format ? formatTimestampResult(timestamp, format) : 'Invalid format combination';
+      const response = buildMainPanelResponse(context, state);
+      if (context.accessMethod === 'web_ui') {
+        return { ...response, notification: { type: format ? 'success' : 'error', message: content } };
+      }
+      const interaction: any = context.interaction;
+      if (!interaction.deferred && !interaction.replied) await interaction.deferUpdate();
+      await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
+      return response;
+    }
+
+    const time = TIME_CHOICES.find(c => action === `time_${c.value}`);
+    const date = DATE_CHOICES.find(c => action === `date_${c.value}`);
+    if (time || date) {
+      if (time) state.timeFormat = time.value;
+      if (date) state.dateFormat = date.value;
+      return buildMainPanelResponse(context, state);
+    }
+
+    if (action === 'relative') {
+      state.relative = !state.relative;
+      return buildMainPanelResponse(context, state);
+    }
+
+    if (action === 'cancel') {
+      return { closePanel: true };
+    }
 
     return buildMainPanelResponse(context, state);
   },
 
-  handleButton: async (context: PanelContext, buttonId: string): Promise<PanelResponse> => {
-    const state = getSessionState(context);
-
-    if (buttonId === 'settings') {
-      context.data = { ...context.data, fromMainPanel: true };
-      const setupPanel = await import('./setup');
-      return setupPanel.default.callback(context);
-    }
-
-    const time = TIME_CHOICES.find(c => buttonId === `time_${c.value}`);
-    const date = DATE_CHOICES.find(c => buttonId === `date_${c.value}`);
-    if (time || date) {
-      if (time) state.timeFormat = time.value;
-      if (date) state.dateFormat = date.value;
-      context.data = { ...context.data, state };
-      storePanelState(context.userId, state);
-      return buildMainPanelResponse(context, state);
-    }
-
-    if (buttonId === 'relative') {
-      state.relative = !state.relative;
-      context.data = { ...context.data, state };
-      storePanelState(context.userId, state);
-
-      return buildMainPanelResponse(context, state);
-    }
-
-    if (buttonId === 'cancel') {
-      return { closePanel: true };
-    }
-
-    return await mainPanel.callback(context);
-  },
-
   handleModal: async (context: PanelContext, modalId: string): Promise<PanelResponse> => {
+    const { action, token } = splitToken(modalId, decodeMain);
+    if (token) context.data = { ...context.data, mainToken: encodeMain(token) };
+    if (!hasCompletedSetup(context.userId)) return await mainPanel.callback(context);
     const state = getSessionState(context);
     const interaction = context.interaction;
 
     if (!interaction || !('fields' in interaction)) {
-      return await mainPanel.callback(context);
+      return buildMainPanelResponse(context, state);
     }
 
-    if (modalId === 'time') {
+    if (action === 'time') {
       const hour = parseInt(interaction.fields.getTextInputValue('hour'), 10);
       const minute = parseInt(interaction.fields.getTextInputValue('minute'), 10);
       const secondStr = interaction.fields.getTextInputValue('second');
@@ -394,7 +437,7 @@ const mainPanel: PanelOptions = {
       if (!isNaN(second) && second >= 0 && second <= 59) state.input.second = second;
     }
 
-    if (modalId === 'date') {
+    if (action === 'date') {
       const day = parseInt(interaction.fields.getTextInputValue('day'), 10);
       const month = parseInt(interaction.fields.getTextInputValue('month'), 10);
       const year = parseInt(interaction.fields.getTextInputValue('year'), 10);
@@ -403,9 +446,6 @@ const mainPanel: PanelOptions = {
       if (!isNaN(month) && month >= 1 && month <= 12) state.input.month = month;
       if (!isNaN(year) && year >= 1970 && year <= 2100) state.input.year = year;
     }
-
-    context.data = { ...context.data, state };
-    storePanelState(context.userId, state);
 
     return buildMainPanelResponse(context, state);
   },

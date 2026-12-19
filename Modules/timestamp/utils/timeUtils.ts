@@ -1,20 +1,28 @@
 // Timezone and Timestamp Calculation Utilities
 
 import { TimestampFormat, TimestampFormatResult, TimestampComboFormat, TimestampInput, TimeFormatOption, DateFormatOption, MONTH_NAMES, UserTimestampPrefs } from '../types/timestamp';
-import { calculateUnixTimestampFromIANA, getCurrentTimeInTimezone, getTimezoneOffsetString, getTimezoneDisplayName, getTimezoneOffsetMinutes } from './timezoneUtils';
+import { calculateUnixTimestampFromIANA, getCurrentTimeInTimezone, getTimezoneOffsetString, getTimezoneDisplayName, getUserAdjustedDateFromIANA, wallClockInTimezone, fillInput, WallClock } from './timezoneUtils';
 
 // Time constants
 const MS_PER_SECOND = 1000;
 const MS_PER_MINUTE = 60 * MS_PER_SECOND;
 const MS_PER_HOUR = 60 * MS_PER_MINUTE;
 
-/**
- * Get the machine's UTC offset in hours
- * Note: getTimezoneOffset() returns minutes, and is inverted (negative for UTC+ zones)
- */
-export function getMachineUtcOffset(): number {
-  const offset = new Date().getTimezoneOffset() / 60;
-  return -offset;
+// The minutes go the offset's way, so UTC-3 with 30 minutes is UTC-3:30
+function offsetMs(userUtcOffset: number, minuteModifier: number): number {
+  const minutes = userUtcOffset < 0 ? -Math.abs(minuteModifier) : Math.abs(minuteModifier);
+  return userUtcOffset * MS_PER_HOUR + minutes * MS_PER_MINUTE;
+}
+
+function wallClockOfShifted(shifted: Date): WallClock {
+  return {
+    year: shifted.getUTCFullYear(),
+    month: shifted.getUTCMonth() + 1,
+    day: shifted.getUTCDate(),
+    hour: shifted.getUTCHours(),
+    minute: shifted.getUTCMinutes(),
+    second: shifted.getUTCSeconds(),
+  };
 }
 
 /**
@@ -23,32 +31,30 @@ export function getMachineUtcOffset(): number {
 export function calculateUnixTimestamp(
   input: TimestampInput,
   userUtcOffset: number,
-  minuteModifier: number = 0
+  minuteModifier: number = 0,
+  now: Date = new Date()
 ): number {
-  const now = new Date();
+  const offset = offsetMs(userUtcOffset, minuteModifier);
+  const wall = fillInput(input, wallClockOfShifted(new Date(now.getTime() + offset)));
+  const wallMs = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second);
+  return Math.floor((wallMs - offset) / MS_PER_SECOND);
+}
 
-  // Build the date/time from input, using current values as defaults
-  const year = input.year ?? now.getFullYear();
-  const month = (input.month ?? (now.getMonth() + 1)) - 1; // JS months are 0-indexed
-  const day = input.day ?? now.getDate();
-  const hour = input.hour ?? now.getHours();
-  const minute = input.minute ?? now.getMinutes();
-  const second = input.second ?? 0;
+/**
+ * The present moment as the person's clock reads it
+ */
+export function getNowWallClockFromPrefs(prefs: UserTimestampPrefs, now: Date = new Date()): WallClock {
+  if (prefs.timezoneMethod === 'region' && prefs.ianaTimezone) {
+    return wallClockInTimezone(prefs.ianaTimezone, now);
+  }
+  return wallClockOfShifted(new Date(now.getTime() + offsetMs(prefs.utcOffset, prefs.minuteModifier)));
+}
 
-  // Create date object - this is interpreted in machine's local timezone
-  const inputDate = new Date(year, month, day, hour, minute, second);
-
-  // Calculate user's total UTC offset
-  const adjustedUtcOffset = userUtcOffset + minuteModifier / 60;
-
-  // Get machine's UTC offset
-  const machineOffset = getMachineUtcOffset();
-
-  // Convert: machine local → UTC → user's intended UTC time
-  // Formula from original: inputDate + machineOffset - userOffset
-  const adjustedTime = inputDate.getTime() + (machineOffset * MS_PER_HOUR) - (adjustedUtcOffset * MS_PER_HOUR);
-
-  return Math.floor(adjustedTime / MS_PER_SECOND);
+/**
+ * The typed values, with the others taken from the person's clock now
+ */
+export function fillInputFromPrefs(input: TimestampInput, prefs: UserTimestampPrefs, now: Date = new Date()): WallClock {
+  return fillInput(input, getNowWallClockFromPrefs(prefs, now));
 }
 
 /**
@@ -81,8 +87,9 @@ export function generateUtcOptions(): Array<{ label: string; value: string; desc
   // Common offsets from UTC-12 to UTC+14
   for (let offset = -12; offset <= 14; offset++) {
     // Calculate preview time for this offset
-    const previewDate = new Date(now.getTime() + (offset * MS_PER_HOUR) - (getMachineUtcOffset() * MS_PER_HOUR));
+    const previewDate = new Date(now.getTime() + (offset * MS_PER_HOUR));
     const previewTime = previewDate.toLocaleTimeString('en-GB', {
+      timeZone: 'UTC',
       hour: '2-digit',
       minute: '2-digit',
       hourCycle: 'h12',
@@ -171,7 +178,7 @@ export function generateMonthOptions(): Array<{ label: string; value: string }> 
  * Get current year and surrounding years for dropdown
  */
 export function generateYearOptions(): Array<{ label: string; value: string }> {
-  const currentYear = new Date().getFullYear();
+  const currentYear = new Date().getUTCFullYear();
   const years: Array<{ label: string; value: string }> = [];
 
   // Previous year, current year, and next 5 years
@@ -196,13 +203,8 @@ export function formatTimestamp(unixTimestamp: number, format: TimestampFormat):
  * Get user's current time preview based on their UTC offset
  */
 export function getUserCurrentTime(utcOffset: number, minuteModifier: number = 0): string {
-  const now = new Date();
-  const totalOffsetMinutes = (utcOffset * 60) + minuteModifier;
-  const machineOffsetMinutes = getMachineUtcOffset() * 60;
-
-  const userDate = new Date(now.getTime() + ((totalOffsetMinutes - machineOffsetMinutes) * MS_PER_MINUTE));
-
-  return userDate.toLocaleTimeString('en-GB', {
+  return getUserAdjustedDate(utcOffset, minuteModifier).toLocaleTimeString('en-GB', {
+    timeZone: 'UTC',
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
@@ -213,7 +215,7 @@ export function getUserCurrentTime(utcOffset: number, minuteModifier: number = 0
 /**
  * Format input for display in embed
  */
-export function formatInputDisplay(input: TimestampInput): string {
+export function formatInputDisplay(input: TimestampInput, now: Date = new Date()): string {
   const parts: string[] = [];
 
   if (input.hour !== undefined || input.minute !== undefined) {
@@ -224,9 +226,10 @@ export function formatInputDisplay(input: TimestampInput): string {
   }
 
   if (input.day !== undefined || input.month !== undefined || input.year !== undefined) {
-    const day = input.day ?? new Date().getDate();
-    const month = input.month ?? (new Date().getMonth() + 1);
-    const year = input.year ?? new Date().getFullYear();
+    // The person's zone is not known yet where this is shown, so untyped date parts read as UTC
+    const day = input.day ?? now.getUTCDate();
+    const month = input.month ?? (now.getUTCMonth() + 1);
+    const year = input.year ?? now.getUTCFullYear();
     const monthName = MONTH_NAMES[month - 1] ?? 'Unknown';
     parts.push(`${day} ${monthName} ${year}`);
   }
@@ -235,14 +238,10 @@ export function formatInputDisplay(input: TimestampInput): string {
 }
 
 /**
- * Get user's adjusted Date object based on their UTC offset
+ * The present moment shifted by the person's offset: its UTC fields read as their clock
  */
-export function getUserAdjustedDate(utcOffset: number, minuteModifier: number = 0): Date {
-  const now = new Date();
-  const totalOffsetMinutes = (utcOffset * 60) + minuteModifier;
-  const machineOffsetMinutes = getMachineUtcOffset() * 60;
-
-  return new Date(now.getTime() + ((totalOffsetMinutes - machineOffsetMinutes) * MS_PER_MINUTE));
+export function getUserAdjustedDate(utcOffset: number, minuteModifier: number = 0, now: Date = new Date()): Date {
+  return new Date(now.getTime() + offsetMs(utcOffset, minuteModifier));
 }
 
 /**
@@ -417,12 +416,13 @@ export function getDateOptionStatus(
  */
 export function calculateUnixTimestampFromPrefs(
   input: TimestampInput,
-  prefs: UserTimestampPrefs
+  prefs: UserTimestampPrefs,
+  now: Date = new Date()
 ): number {
   if (prefs.timezoneMethod === 'region' && prefs.ianaTimezone) {
-    return calculateUnixTimestampFromIANA(input, prefs.ianaTimezone);
+    return calculateUnixTimestampFromIANA(input, prefs.ianaTimezone, now);
   }
-  return calculateUnixTimestamp(input, prefs.utcOffset, prefs.minuteModifier);
+  return calculateUnixTimestamp(input, prefs.utcOffset, prefs.minuteModifier, now);
 }
 
 /**
@@ -447,20 +447,17 @@ export function getTimezoneDisplayFromPrefs(prefs: UserTimestampPrefs): string {
   }
 
   const sign = prefs.utcOffset >= 0 ? '+' : '';
-  const minuteSuffix = prefs.minuteModifier > 0 ? `:${String(prefs.minuteModifier).padStart(2, '0')}` : '';
+  const minutes = Math.abs(prefs.minuteModifier);
+  const minuteSuffix = minutes > 0 ? `:${String(minutes).padStart(2, '0')}` : '';
   return `UTC${sign}${prefs.utcOffset}${minuteSuffix}`;
 }
 
 /**
  * Get user's adjusted Date object based on their preferred timezone method
  */
-export function getUserAdjustedDateFromPrefs(prefs: UserTimestampPrefs): Date {
+export function getUserAdjustedDateFromPrefs(prefs: UserTimestampPrefs, now: Date = new Date()): Date {
   if (prefs.timezoneMethod === 'region' && prefs.ianaTimezone) {
-    // For IANA timezone, calculate the user's current date
-    const now = new Date();
-    const offsetMinutes = getTimezoneOffsetMinutes(prefs.ianaTimezone);
-    const machineOffsetMinutes = -now.getTimezoneOffset();
-    return new Date(now.getTime() + ((offsetMinutes - machineOffsetMinutes) * MS_PER_MINUTE));
+    return getUserAdjustedDateFromIANA(prefs.ianaTimezone, now);
   }
-  return getUserAdjustedDate(prefs.utcOffset, prefs.minuteModifier);
+  return getUserAdjustedDate(prefs.utcOffset, prefs.minuteModifier, now);
 }

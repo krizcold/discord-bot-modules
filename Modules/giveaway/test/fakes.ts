@@ -142,6 +142,7 @@ export function customIds(node: unknown): string[] {
 export function submitted(customId: string, components: unknown[]): { interaction: ModalSubmitInteraction; edits: unknown[]; replies: unknown[] } {
   const raw = {
     id: '900', application_id: '99', type: 5, token: 't', version: 1, guild_id: GUILD, channel_id: '200000000000000001', entitlements: [],
+    authorizing_integration_owners: { 0: GUILD },
     user: { id: USER, username: 'one', discriminator: '0', avatar: null, global_name: null },
     data: { custom_id: customId, components },
   };

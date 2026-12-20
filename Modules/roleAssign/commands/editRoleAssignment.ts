@@ -20,6 +20,13 @@ const editRoleAssignmentCommand: ContextMenuCommandOptions<MessageContextMenuCom
   dm_permission: false,
   requiredIntents: [GatewayIntentBits.Guilds],
   permissionsRequired: [PermissionsBitField.Flags.ManageRoles],
+  staffTool: true,
+
+  fitsTarget: (client: Client, interaction: MessageContextMenuCommandInteraction) => {
+    const message = interaction.targetMessage;
+    if (!interaction.guildId || message.author.id !== client.user?.id) return false;
+    return getGroupByMessageId(message.id, interaction.guildId) !== undefined;
+  },
 
   callback: async (client: Client, interaction: MessageContextMenuCommandInteraction) => {
     const targetMessage = interaction.targetMessage;

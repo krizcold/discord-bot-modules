@@ -370,3 +370,27 @@ test('F3. an Edit form submitted after the list changed edits the entry it was o
   assert.deepEqual([roles[1].roleId, roles[1].label, roles[1].emojiInput], [MOD_ROLE, 'C typed', 'hello!']);
   assert.equal(roles[0].label, 'B new');
 });
+
+test('M1. Edit Role Assignment is a staff tool listed only on a role message the bot posted in this server', async () => {
+  freshWorld();
+  const published = group();
+  const managerPath = require.resolve('@internal/utils/panelManager');
+  const realEntry = require.cache[managerPath];
+  require.cache[managerPath] = { id: managerPath, filename: managerPath, loaded: true, exports: { getPanelManager: () => ({}) } } as any;
+  try {
+    const command = require('../commands/editRoleAssignment');
+    assert.equal(command.staffTool, true);
+    world.client.user = { id: BOT };
+    const on = (id: string, author: string, guildId: string | null = GUILD) =>
+      command.fitsTarget(world.client, { targetMessage: { id, author: { id: author } }, guildId });
+    assert.equal(await on(published.messageIds[0], BOT), true);
+    assert.equal(await on(published.messageIds[0], OWNER), false, 'a message of the same id by someone else');
+    assert.equal(await on('799999999999999999', BOT), false, 'a message of the bot that is no role message');
+    assert.equal(await on(published.messageIds[0], BOT, null), false, 'outside a server');
+    removeGroup(published.id, GUILD);
+    assert.equal(await on(published.messageIds[0], BOT), false, 'the group was deleted');
+  } finally {
+    if (realEntry) require.cache[managerPath] = realEntry;
+    else delete require.cache[managerPath];
+  }
+});

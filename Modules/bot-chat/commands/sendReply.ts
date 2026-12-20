@@ -26,6 +26,7 @@ const sendReplyCommand: ContextMenuCommandOptions<MessageContextMenuCommandInter
   testOnly: true,
   dm_permission: false,
   permissionsRequired: [PermissionFlagsBits.ManageMessages],
+  staffTool: true,
   requiredIntents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages],
 
   initialize: (client: Client) => {

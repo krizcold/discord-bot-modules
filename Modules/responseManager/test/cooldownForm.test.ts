@@ -37,7 +37,7 @@ test('the panel names each kept text with its reason and the value in force', ()
 
 test('the form opens with what was typed, or with the stored values; each field has its hint as description and placeholder', () => {
   const read = (typed?: { charges: string | null; reload: string | null }) => {
-    const json = createCooldownModal('group', STORED, typed).toJSON() as any;
+    const json = createCooldownModal('grp_test', 'group', STORED, typed).toJSON() as any;
     return json.components.map((label: any) => ({ ...label.component, labelType: label.type, description: label.description }));
   };
   const plain = read();
@@ -49,6 +49,6 @@ test('the form opens with what was typed, or with the stored values; each field 
     assert.ok(field.description.length <= 100);
     assert.equal(field.placeholder, field.description);
   }
-  const keyword = createCooldownModal('keyword', undefined).toJSON() as any;
+  const keyword = createCooldownModal('grp_test', 'keyword', undefined).toJSON() as any;
   assert.equal(keyword.components[1].component.value, '0s');
 });

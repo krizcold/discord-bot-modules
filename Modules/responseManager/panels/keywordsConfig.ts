@@ -34,6 +34,10 @@ import {
   getPanelState,
   updatePanelState,
   getEditingGroupId,
+  isOpenGroup,
+  formIdOf,
+  formKeyOf,
+  otherGroupWarning,
 } from '../utils/pageState';
 import { parsePatterns } from '../utils/patternParser';
 import { ResponseGroup, usesKeywords } from '../types/responseManager';
@@ -185,7 +189,7 @@ const keywordsConfigPanel: PanelOptions = {
       const currentKeywords = (group.keywords || []).map(k => k.pattern).join('\n');
 
       const modal = new ModalBuilder()
-        .setCustomId(`panel_${KEYWORDS_PANEL_ID}_modal_${MODAL.KEYWORDS}`)
+        .setCustomId(`panel_${KEYWORDS_PANEL_ID}_modal_${formIdOf(guildId, userId, MODAL.KEYWORDS)}`)
         .setTitle('Edit Keywords')
         .addComponents(
           new ActionRowBuilder<TextInputBuilder>().addComponents(
@@ -209,7 +213,7 @@ const keywordsConfigPanel: PanelOptions = {
     // Upload keywords - show modal with file upload
     if (buttonId === BTN.UPLOAD_KEYWORDS) {
       const modal = new ModalBuilder()
-        .setCustomId(`panel_${KEYWORDS_PANEL_ID}_modal_${MODAL.UPLOAD_KEYWORDS}`)
+        .setCustomId(`panel_${KEYWORDS_PANEL_ID}_modal_${formIdOf(guildId, userId, MODAL.UPLOAD_KEYWORDS)}`)
         .setTitle('Upload Keywords');
 
       const fileUpload = new FileUploadBuilder()
@@ -274,8 +278,16 @@ const keywordsConfigPanel: PanelOptions = {
       return buildKeywordsResponse(context);
     }
 
+    const editKey = formKeyOf(modalId, MODAL.KEYWORDS);
+    const uploadKey = formKeyOf(modalId, MODAL.UPLOAD_KEYWORDS);
+    const sentKey = editKey ?? uploadKey;
+    if (sentKey !== null && !isOpenGroup(guildId, userId, sentKey)) {
+      const typed = editKey !== null ? interaction.fields.getTextInputValue('keywords') : '';
+      return { ...buildKeywordsResponse(context), notification: otherGroupWarning(typed) };
+    }
+
     // Edit keywords (replace entire list)
-    if (modalId === MODAL.KEYWORDS) {
+    if (editKey !== null) {
       const keywordsText = interaction.fields.getTextInputValue('keywords');
       const keywords = parsePatterns(keywordsText);
 
@@ -289,7 +301,7 @@ const keywordsConfigPanel: PanelOptions = {
     }
 
     // Upload keywords file
-    if (modalId === MODAL.UPLOAD_KEYWORDS) {
+    if (uploadKey !== null) {
       const modalFields = interaction.fields as any;
       const uploadedFiles = modalFields.getUploadedFiles?.('keywords_file');
 

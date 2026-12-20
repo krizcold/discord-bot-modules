@@ -37,13 +37,20 @@ import {
   getPanelState,
   updatePanelState,
   getEditingGroupId,
+  groupKeyOf,
+  isOpenGroup,
+  otherGroupWarning,
 } from '../utils/pageState';
-import { parseEmoji } from '@internal/utils/emojiHandler';
 import { formatVariablesHelp, formatResponsePreview } from '../utils/responseVariables';
-import { ResponseGroup, ResponseItem, SelectionMode } from '../types/responseManager';
+import { RefusedResponse, ResponseGroup, ResponseItem, ResponseType, SelectionMode } from '../types/responseManager';
+import { resolveTypedSticker, stickerLine } from '../utils/stickers';
+import {
+  changeResponseType, emojiLine, guildOf, readEmoji, responseLength, responseTypeMenu, totalResponseLength, typedText,
+} from '../utils/typedResponses';
 import {
   RESPONSE_CONFIG_PANEL_ID,
   BTN,
+  DROPDOWN,
   MODAL,
   RESPONSES_PER_PAGE,
   DEFAULT_MAX_RESPONSE_LENGTH,
@@ -66,6 +73,7 @@ function getResponseTypeLabel(type: string): string {
     case 'react': return '😀 Emoji Reactions';
     case 'reply': return '💬 Reply Messages';
     case 'respond': return '📤 Response Messages';
+    case 'sticker': return '🏷️ Stickers';
     default: return 'Responses';
   }
 }
@@ -81,9 +89,19 @@ function getResponseTypeHelp(type: string): string {
       return 'Reply directly to matching messages.';
     case 'respond':
       return 'Send a new message in the channel.';
+    case 'sticker':
+      return 'Reply to matching messages with a sticker of this server. Type its name or its id.';
     default:
       return 'Configure responses for this trigger.';
   }
+}
+
+function isShortType(type: string): boolean {
+  return type === 'react' || type === 'sticker';
+}
+
+function itemLabel(type: string): string {
+  return type === 'react' ? 'Emoji' : type === 'sticker' ? 'Sticker' : 'Message';
 }
 
 /**
@@ -114,12 +132,50 @@ function isPendingGroup(context: PanelContext): boolean {
   return !getEditingGroupId(guildId, userId);
 }
 
+function groupKey(context: PanelContext): string {
+  return groupKeyOf(context.guildId!, context.userId);
+}
+
 /**
- * Calculate total character length of all responses
+ * The refused text of this group for the Add pop-up or for one answer, only while the group has the response type it was
+ * typed for and that answer is still the one it was typed for. It stays kept under another type, so switching back offers it again.
  */
-function getTotalResponseLength(responses: ResponseItem[] | undefined): number {
-  if (!responses || responses.length === 0) return 0;
-  return responses.reduce((sum, r) => sum + r.value.length, 0);
+function refusedOf(context: PanelContext, group: Partial<ResponseGroup>): RefusedResponse | undefined {
+  const refused = getPanelState(context.guildId!, context.userId).refusedResponse;
+  if (!refused || refused.groupKey !== groupKey(context) || refused.responseType !== group.responseType) return undefined;
+  if (refused.slot === 'add') return refused;
+  const current = (group.responses || [])[refused.slot];
+  return current && typedText(current) === refused.answer ? refused : undefined;
+}
+
+function refusedFor(context: PanelContext, slot: 'add' | number, group: Partial<ResponseGroup>): string | undefined {
+  const refused = refusedOf(context, group);
+  return refused && refused.slot === slot ? refused.text : undefined;
+}
+
+/** The pop-up's id names the group and the answer, so a pop-up of one group is never taken for one of another. */
+const editFormId = (key: string, idx: number) => `${MODAL.EDIT_RESPONSE}_${key}_${idx}`;
+const addFormId = (key: string) => `${MODAL.ADD_RESPONSE}_${key}`;
+
+function readFormId(modalId: string): { key: string; slot: 'add' | number } | null {
+  const edit = modalId.match(new RegExp(`^${MODAL.EDIT_RESPONSE}_(.+)_(\\d+)$`));
+  if (edit) return { key: edit[1], slot: parseInt(edit[2], 10) };
+  const add = modalId.match(new RegExp(`^${MODAL.ADD_RESPONSE}_(.+)$`));
+  return add ? { key: add[1], slot: 'add' } : null;
+}
+
+function refusedLine(context: PanelContext, group: ResponseGroup, maxLength: number): string | null {
+  const responses = group.responses || [];
+  const refused = refusedOf(context, group);
+  if (!refused) return null;
+  const typed = refused.text.length;
+  if (refused.slot === 'add') {
+    const used = totalResponseLength(responses);
+    return `⚠️ Nothing was added: the text has ${typed} characters, and with the ${used} already used it would pass the Max Response Length of ${maxLength}. Press Add to shorten it.`;
+  }
+  const current = responses[refused.slot];
+  const others = totalResponseLength(responses) - responseLength(current);
+  return `⚠️ Response ${refused.slot + 1} was not changed: the new text has ${typed} characters, and with the ${others} the other responses use it would pass the Max Response Length of ${maxLength}. Press its Edit to shorten it.`;
 }
 
 /**
@@ -140,7 +196,9 @@ function buildResponseConfigContainer(context: PanelContext, group: ResponseGrou
 
   const container = createContainer(V2Colors.info);
   const responses = group.responses || [];
-  const totalLength = getTotalResponseLength(responses);
+  const totalLength = totalResponseLength(responses);
+  const refused = refusedLine(context, group, maxLength);
+  const help = `-# ${getResponseTypeHelp(group.responseType)}${refused ? `\n${refused}` : ''}`;
 
   // Pagination using standard utility
   const currentPage = state.responsesPage || 0;
@@ -153,8 +211,7 @@ function buildResponseConfigContainer(context: PanelContext, group: ResponseGrou
   container.addSectionComponents(
     new SectionBuilder()
       .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(`## ${getResponseTypeLabel(group.responseType)}`),
-        new TextDisplayBuilder().setContent(`-# ${getResponseTypeHelp(group.responseType)}`)
+        new TextDisplayBuilder().setContent(`## ${getResponseTypeLabel(group.responseType)}\n${help}`)
       )
       .setButtonAccessory(
         new ButtonBuilder()
@@ -166,6 +223,8 @@ function buildResponseConfigContainer(context: PanelContext, group: ResponseGrou
   );
 
   container.addSeparatorComponents(createSmallSeparator());
+
+  container.addActionRowComponents(responseTypeMenu(RESPONSE_CONFIG_PANEL_ID, group.responseType));
 
   // Selection mode dropdown
   container.addActionRowComponents(
@@ -192,8 +251,10 @@ function buildResponseConfigContainer(context: PanelContext, group: ResponseGrou
       const globalIdx = paginated.currentPage * RESPONSES_PER_PAGE + idx;
       // Use displayValue for emojis, formatted preview for messages (highlights variables)
       const displayText = group.responseType === 'react'
-        ? (response.displayValue || response.value)
-        : formatResponsePreview(response.value, 60);
+        ? emojiLine(response)
+        : group.responseType === 'sticker'
+          ? stickerLine(response)
+          : formatResponsePreview(response.value, 60);
 
       container.addSectionComponents(
         new SectionBuilder()
@@ -229,8 +290,7 @@ function buildResponseConfigContainer(context: PanelContext, group: ResponseGrou
   container.addSectionComponents(
     new SectionBuilder()
       .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(`📜 **Track History:** ${trackHistory ? 'Enabled' : 'Disabled'}`),
-        new TextDisplayBuilder().setContent(`-# *Enable to record triggers for reply-based lookups*`)
+        new TextDisplayBuilder().setContent(`📜 **Track History:** ${trackHistory ? 'Enabled' : 'Disabled'}\n-# *Enable to record triggers for reply-based lookups*`)
       )
       .setButtonAccessory(
         new ButtonBuilder()
@@ -348,25 +408,26 @@ const responseConfigPanel: PanelOptions = {
 
       if (idx >= 0 && idx < responses.length) {
         const responseItem = responses[idx];
-        const label = group.responseType === 'react' ? 'Emoji' : 'Message';
+        const short = isShortType(group.responseType);
+        const label = itemLabel(group.responseType);
 
-        // For emojis, show inputValue (what user typed); for messages, show value
-        const modalValue = group.responseType === 'react'
+        // For emojis and stickers, show inputValue (what user typed); for messages, show value
+        const modalValue = refusedFor(context, idx, group) ?? (short
           ? (responseItem.inputValue || responseItem.displayValue || responseItem.value)
-          : responseItem.value;
+          : responseItem.value);
 
         const modal = new ModalBuilder()
-          .setCustomId(`panel_${RESPONSE_CONFIG_PANEL_ID}_modal_${MODAL.EDIT_RESPONSE}_${idx}`)
+          .setCustomId(`panel_${RESPONSE_CONFIG_PANEL_ID}_modal_${editFormId(groupKey(context), idx)}`)
           .setTitle(`Edit ${label} #${idx + 1}`)
           .addComponents(
             new ActionRowBuilder<TextInputBuilder>().addComponents(
               new TextInputBuilder()
                 .setCustomId('response')
                 .setLabel(`${label} (empty to remove)`)
-                .setStyle(group.responseType === 'react' ? TextInputStyle.Short : TextInputStyle.Paragraph)
+                .setStyle(short ? TextInputStyle.Short : TextInputStyle.Paragraph)
                 .setRequired(false)
-                .setMaxLength(group.responseType === 'react' ? 100 : 2000)
-                .setValue(modalValue)
+                .setMaxLength(short ? 100 : 2000)
+                .setValue(modalValue.slice(0, short ? 100 : 2000))
             )
           );
 
@@ -381,24 +442,26 @@ const responseConfigPanel: PanelOptions = {
     if (buttonId === BTN.ADD_RESPONSE) {
       const placeholder = group.responseType === 'react'
         ? '👍 or :thumbsup: or custom emoji ID'
-        : 'Enter your response message...';
+        : group.responseType === 'sticker'
+          ? 'The name or id of a sticker of this server'
+          : 'Enter your response message...';
 
-      const label = group.responseType === 'react' ? 'Emoji' : 'Message';
+      const short = isShortType(group.responseType);
+      const label = itemLabel(group.responseType);
+      const input = new TextInputBuilder()
+        .setCustomId('response')
+        .setLabel(label)
+        .setStyle(short ? TextInputStyle.Short : TextInputStyle.Paragraph)
+        .setRequired(true)
+        .setMaxLength(short ? 100 : 2000)
+        .setPlaceholder(placeholder);
+      const refused = refusedFor(context, 'add', group);
+      if (refused) input.setValue(refused.slice(0, short ? 100 : 2000));
 
       const modal = new ModalBuilder()
-        .setCustomId(`panel_${RESPONSE_CONFIG_PANEL_ID}_modal_${MODAL.ADD_RESPONSE}`)
+        .setCustomId(`panel_${RESPONSE_CONFIG_PANEL_ID}_modal_${addFormId(groupKey(context))}`)
         .setTitle(`Add ${label}`)
-        .addComponents(
-          new ActionRowBuilder<TextInputBuilder>().addComponents(
-            new TextInputBuilder()
-              .setCustomId('response')
-              .setLabel(label)
-              .setStyle(group.responseType === 'react' ? TextInputStyle.Short : TextInputStyle.Paragraph)
-              .setRequired(true)
-              .setMaxLength(group.responseType === 'react' ? 100 : 2000)
-              .setPlaceholder(placeholder)
-          )
-        );
+        .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
 
       if (context.interaction && 'showModal' in context.interaction) {
         await context.interaction.showModal(modal);
@@ -447,7 +510,7 @@ const responseConfigPanel: PanelOptions = {
 
     // Back - return to editor
     if (buttonId === BTN.BACK) {
-      updatePanelState(guildId, userId, { responsesPage: 0 });
+      updatePanelState(guildId, userId, { responsesPage: 0, refusedResponse: undefined });
       const editorPanel = await import('./editor');
       return editorPanel.default.callback(context);
     }
@@ -462,6 +525,16 @@ const responseConfigPanel: PanelOptions = {
     const state = getPanelState(guildId, userId);
 
     if (!group) {
+      return buildResponseConfigResponse(context);
+    }
+
+    if (dropdownId === DROPDOWN.RESPONSE_TYPE) {
+      const newType = values[0] as ResponseType;
+      await changeResponseType(context, group, isPendingGroup(context), newType);
+      if (newType === 'command') {
+        const commandConfig = await import('./commandConfig');
+        return commandConfig.default.callback(context);
+      }
       return buildResponseConfigResponse(context);
     }
 
@@ -496,9 +569,20 @@ const responseConfigPanel: PanelOptions = {
       return buildResponseConfigResponse(context);
     }
 
+    const form = readFormId(modalId);
+    if (!form) return buildResponseConfigResponse(context);
+    if (!isOpenGroup(guildId, context.userId, form.key)) {
+      return { ...buildResponseConfigResponse(context), notification: otherGroupWarning(interaction.fields.getTextInputValue('response')) };
+    }
+
+    const kept = state.refusedResponse;
+    if (!(kept && kept.groupKey === form.key && kept.responseType !== group.responseType)) {
+      updatePanelState(guildId, userId, { refusedResponse: undefined });
+    }
+
     // Edit existing response (or delete if empty)
-    if (modalId.startsWith(MODAL.EDIT_RESPONSE + '_')) {
-      const idx = parseInt(modalId.replace(MODAL.EDIT_RESPONSE + '_', ''), 10);
+    if (form.slot !== 'add') {
+      const idx = form.slot;
       const responses = [...(group.responses || [])];
 
       if (idx >= 0 && idx < responses.length) {
@@ -528,29 +612,17 @@ const responseConfigPanel: PanelOptions = {
 
         let newItem: ResponseItem;
 
-        // For react type, validate and parse emoji
-        if (group.responseType === 'react' && context.client) {
-          const guild = context.interaction && 'guild' in context.interaction
-            ? (context.interaction as any).guild
-            : null;
-
-          const result = parseEmoji(inputValue, context.client, guild);
-          if (!result.success) {
-            return buildResponseConfigResponse(context);
-          }
-          newItem = {
-            value: result.identifier!,
-            displayValue: result.displayEmoji!,
-            inputValue: inputValue,
-          };
+        if (group.responseType === 'sticker') {
+          newItem = await resolveTypedSticker(context.client, guildId, inputValue);
+        } else if (group.responseType === 'react') {
+          newItem = readEmoji(inputValue, context.client, guildOf(context));
         } else {
           newItem = { value: inputValue };
         }
 
-        // Check total length
-        const oldLength = responses[idx].value.length;
-        const newTotalLength = getTotalResponseLength(responses) - oldLength + newItem.value.length;
+        const newTotalLength = totalResponseLength(responses) - responseLength(responses[idx]) + responseLength(newItem);
         if (newTotalLength > maxLength) {
+          updatePanelState(guildId, userId, { refusedResponse: { groupKey: groupKey(context), responseType: group.responseType, slot: idx, text: inputValue, answer: typedText(responses[idx]) } });
           return buildResponseConfigResponse(context);
         }
 
@@ -567,28 +639,19 @@ const responseConfigPanel: PanelOptions = {
     }
 
     // Add new response
-    if (modalId === MODAL.ADD_RESPONSE) {
+    if (form.slot === 'add') {
       const inputValue = interaction.fields.getTextInputValue('response').trim();
-      const currentLength = getTotalResponseLength(group.responses);
+      const currentLength = totalResponseLength(group.responses);
 
-      if (inputValue && (currentLength + inputValue.length) <= maxLength) {
+      if (inputValue && currentLength + inputValue.length > maxLength) {
+        updatePanelState(guildId, userId, { refusedResponse: { groupKey: groupKey(context), responseType: group.responseType, slot: 'add', text: inputValue } });
+      } else if (inputValue) {
         let newItem: ResponseItem;
 
-        // For react type, validate and parse emoji
-        if (group.responseType === 'react' && context.client) {
-          const guild = context.interaction && 'guild' in context.interaction
-            ? (context.interaction as any).guild
-            : null;
-
-          const result = parseEmoji(inputValue, context.client, guild);
-          if (!result.success) {
-            return buildResponseConfigResponse(context);
-          }
-          newItem = {
-            value: result.identifier!,
-            displayValue: result.displayEmoji!,
-            inputValue: inputValue,
-          };
+        if (group.responseType === 'sticker') {
+          newItem = await resolveTypedSticker(context.client, guildId, inputValue);
+        } else if (group.responseType === 'react') {
+          newItem = readEmoji(inputValue, context.client, guildOf(context));
         } else {
           newItem = { value: inputValue };
         }

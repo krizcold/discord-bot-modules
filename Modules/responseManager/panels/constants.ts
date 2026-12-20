@@ -41,7 +41,6 @@ export const BTN = {
   REMOVE_RESPONSE: 'remove_response',
   EDIT_RESPONSE: 'edit_response',       // + index suffix
   TOGGLE_SELECTION: 'toggle_selection',
-  TOGGLE_EPHEMERAL: 'toggle_ephemeral',
   TOGGLE_HISTORY: 'toggle_history',
   RESP_PREV: 'resp_prev',
   RESP_NEXT: 'resp_next',
@@ -64,6 +63,7 @@ export const BTN = {
   EDIT_COOLDOWN: 'edit_cooldown',
   EDIT_GROUP_COOLDOWN: 'edit_group_cooldown',
   EDIT_KEYWORD_COOLDOWN: 'edit_keyword_cooldown',
+  EDIT_CHANCE: 'edit_chance',
   RESET_COOLDOWN: 'reset_cooldown',
 } as const;
 
@@ -84,16 +84,17 @@ export const MODAL = {
   UPLOAD_KEYWORDS: 'upload_keywords',
   ADD_RESPONSE: 'add_response',
   EDIT_RESPONSE: 'edit_response',       // + index suffix
-  STATIC_VALUE: 'static_value',
+  STATIC_VALUE: 'sv',                   // short: the id also holds the group key and an argument name of up to 32 characters, within Discord's 100
   GROUP_COOLDOWN: 'group_cooldown',
   KEYWORD_COOLDOWN: 'keyword_cooldown',
+  CHANCE: 'chance',
 } as const;
 
 // Items per page in list view
 export const ITEMS_PER_PAGE = 5;
 
-// Items per page in responses list
-export const RESPONSES_PER_PAGE = 8;
+// Items per page in responses list; at 5 the responses panel is over the 36 components a panel may have of its own
+export const RESPONSES_PER_PAGE = 4;
 
 // Max total characters for all responses combined (default, configurable)
 export const DEFAULT_MAX_RESPONSE_LENGTH = 10000;

@@ -4,12 +4,10 @@ global.setInterval = ((...args: Parameters<typeof start>) => start(...args).unre
 
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { ButtonStyle, Client } from 'discord.js';
-import type { PanelContext, PanelResponse } from '@bot/types/panelTypes';
-import { group } from './fakes';
-import type { ResponseGroup } from '../types/responseManager';
-import { clearPanelState, setEditingGroupId, updatePanelState } from '../utils/pageState';
-import { saveGroups } from '../utils/storage';
+import { ButtonStyle } from 'discord.js';
+import type { PanelResponse } from '@bot/types/panelTypes';
+import { GUILD, USER, WARNING, buttonsOf, context, editing, files, find } from './panelFakes';
+import { clearPanelState, updatePanelState } from '../utils/pageState';
 import {
   ARG_MAPPING_PANEL_ID, BTN, COMMAND_CONFIG_PANEL_ID, COOLDOWN_PANEL_ID, EDITOR_PANEL_ID, KEYWORDS_PANEL_ID, LIST_PANEL_ID,
   RESPONSE_CONFIG_PANEL_ID,
@@ -22,59 +20,7 @@ import keywordsConfigPanel from '../panels/keywordsConfig';
 import commandConfigPanel from '../panels/commandConfig';
 import argumentMappingPanel from '../panels/argumentMapping';
 
-const dataManager = require('@internal/utils/dataManager');
-const settingsStorage = require('@internal/utils/settings/settingsStorage');
-const files = new Map<string, unknown>();
-dataManager.loadModuleData = (name: string, guildId: string, moduleName: string, fallback: unknown) =>
-  structuredClone(files.get(`${moduleName}/${guildId}/${name}`) ?? fallback);
-dataManager.saveModuleData = (name: string, guildId: string, moduleName: string, data: unknown) => {
-  files.set(`${moduleName}/${guildId}/${name}`, structuredClone(data));
-  return true;
-};
-settingsStorage.getModuleSetting = () => undefined;
-
-const GUILD = '100000000000000001';
-const USER = '300000000000000001';
-const WARNING = '⚠️';
-const client = {
-  guilds: { fetch: async () => { throw new Error('no Discord in tests'); } },
-  application: null,
-} as unknown as Client;
-
-function context(panelId: string): PanelContext {
-  return { client, interaction: null, panelId, userId: USER, guildId: GUILD, accessMethod: 'direct_command', navigationStack: [] } as PanelContext;
-}
-
-interface ButtonInfo { id: string; label: string; style: number; emoji?: string }
-
-function buttonsOf(response: PanelResponse): ButtonInfo[] {
-  const found: ButtonInfo[] = [];
-  const walk = (node: unknown) => {
-    if (Array.isArray(node)) node.forEach(walk);
-    else if (node && typeof node === 'object') {
-      const record = node as Record<string, any>;
-      if (record.type === 2) found.push({ id: record.custom_id, label: record.label, style: record.style, emoji: record.emoji?.name });
-      Object.values(record).forEach(walk);
-    }
-  };
-  walk((response.components ?? []).map((c: any) => (typeof c.toJSON === 'function' ? c.toJSON() : c)));
-  return found;
-}
-
-function find(response: PanelResponse, panelId: string, action: string): ButtonInfo {
-  const found = buttonsOf(response).find(b => b.id === `panel_${panelId}_btn_${action}`);
-  assert.ok(found, `button ${action} is on the panel`);
-  return found;
-}
-
 const editor = () => editorPanel.callback(context(EDITOR_PANEL_ID)) as Promise<PanelResponse>;
-
-function editing(fields: Partial<ResponseGroup>): ResponseGroup {
-  const stored = group(fields);
-  saveGroups(GUILD, { groups: [stored] });
-  setEditingGroupId(GUILD, USER, stored.id);
-  return stored;
-}
 
 beforeEach(() => {
   files.clear();

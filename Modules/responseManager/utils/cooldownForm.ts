@@ -2,6 +2,7 @@ import { LabelBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } from 'di
 import { formatDuration, parseDuration } from '@internal/utils/duration';
 import { COOLDOWN_PANEL_ID, MODAL } from '../panels/constants';
 import { CooldownConfig, CooldownTyped } from '../types/responseManager';
+import { MAX_CHANCE_TYPED, chanceInput } from './chance';
 
 export const MAX_TYPED = 40;
 
@@ -83,13 +84,13 @@ function cooldownField(id: string, label: string, hint: string, value: string): 
     );
 }
 
-export function createCooldownModal(type: 'group' | 'keyword', currentConfig: CooldownConfig | undefined, typed?: CooldownTyped): ModalBuilder {
+export function createCooldownModal(groupKey: string, type: 'group' | 'keyword', currentConfig: CooldownConfig | undefined, typed?: CooldownTyped): ModalBuilder {
   const config = currentConfig || { charges: 0, reloadSeconds: type === 'group' ? 1 : 0 };
   const title = type === 'group' ? 'Group Cooldown' : 'Per-Keyword Cooldown';
   const modalId = type === 'group' ? MODAL.GROUP_COOLDOWN : MODAL.KEYWORD_COOLDOWN;
 
   return new ModalBuilder()
-    .setCustomId(`panel_${COOLDOWN_PANEL_ID}_modal_${modalId}`)
+    .setCustomId(`panel_${COOLDOWN_PANEL_ID}_modal_${modalId}_${groupKey}`)
     .setTitle(title)
     .addLabelComponents(
       cooldownField('charges', 'Max charges', CHARGES_HINT, typed?.charges ?? config.charges.toString()),
@@ -97,5 +98,26 @@ export function createCooldownModal(type: 'group' | 'keyword', currentConfig: Co
     );
 }
 
-const CHARGES_HINT = 'Uses before the cooldown starts, a whole number. 0 means unlimited.';
+export function createChanceModal(groupKey: string, chance: number | undefined, typed?: string): ModalBuilder {
+  const input = new TextInputBuilder()
+    .setCustomId('chance')
+    .setStyle(TextInputStyle.Short)
+    .setRequired(false)
+    .setMaxLength(MAX_CHANCE_TYPED)
+    .setPlaceholder(CHANCE_HINT);
+  const value = (typed ?? chanceInput(chance)).slice(0, MAX_CHANCE_TYPED);
+  if (value) input.setValue(value);
+  return new ModalBuilder()
+    .setCustomId(`panel_${COOLDOWN_PANEL_ID}_modal_${MODAL.CHANCE}_${groupKey}`)
+    .setTitle('Chance')
+    .addLabelComponents(
+      new LabelBuilder()
+        .setLabel('Chance to answer a matching message')
+        .setDescription(CHANCE_HINT)
+        .setTextInputComponent(input),
+    );
+}
+
+const CHANCE_HINT = 'Like 25%, 0.1% or 1 in 1000. Empty answers every time.';
+const CHARGES_HINT ='Uses before the cooldown starts, a whole number. 0 means unlimited.';
 const RELOAD_HINT = 'Time to restore one charge, like 30s, 1m 30s or 1.5h. A bare number counts as seconds.';

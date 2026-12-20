@@ -28,8 +28,10 @@ import {
 
 import { getAllGroups } from '../utils/storage';
 import { detectOverlaps, formatOverlapWarning } from '../utils/overlapDetector';
-import { getPanelState, updatePanelState, setEditingGroupId } from '../utils/pageState';
+import { getPanelState, updatePanelState, openGroup, startDraft } from '../utils/pageState';
 import { ResponseGroup, usesKeywords } from '../types/responseManager';
+import { chanceText, rolledChance } from '../utils/chance';
+import { reactIcon } from '../utils/typedResponses';
 import {
   LIST_PANEL_ID,
   ITEMS_PER_PAGE,
@@ -39,13 +41,14 @@ import {
 /**
  * Get response type display with emoji
  */
-function getResponseTypeDisplay(type: string): string {
-  switch (type) {
-    case 'react': return '😀 React';
+function getResponseTypeDisplay(group: ResponseGroup): string {
+  switch (group.responseType) {
+    case 'react': return `${reactIcon(group.responses)} React`;
     case 'reply': return '💬 Reply';
     case 'respond': return '📤 Respond';
     case 'command': return '⚡ Command';
-    default: return type;
+    case 'sticker': return '🏷️ Sticker';
+    default: return group.responseType;
   }
 }
 
@@ -63,7 +66,7 @@ function formatGroupSummary(group: ResponseGroup): string {
   const parts: string[] = [];
 
   // Response type
-  parts.push(getResponseTypeDisplay(group.responseType));
+  parts.push(getResponseTypeDisplay(group));
 
   // Selection mode
   parts.push(group.selectionMode);
@@ -80,6 +83,10 @@ function formatGroupSummary(group: ResponseGroup): string {
 
   if (group.oncePerMember === true) {
     parts.push('once per member');
+  }
+
+  if (rolledChance(group.chance) !== null) {
+    parts.push(chanceText(group.chance));
   }
 
   return parts.join(' · ');
@@ -116,7 +123,7 @@ function buildListContainer(
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         '**No response groups configured**\n\n' +
-        'Create a response group to automatically react, reply, or trigger commands ' +
+        'Create a response group to automatically react, reply, reply with a sticker or trigger commands ' +
         'when specific keywords are detected in messages, or on any message. ' +
         'A group can also answer each member only once in each channel.'
       )
@@ -244,24 +251,7 @@ const listPanel: PanelOptions = {
 
     // Handle new group
     if (buttonId === BTN.NEW) {
-      // Clear any previous editing state and set up for new group
-      setEditingGroupId(guildId, userId, undefined);
-      updatePanelState(guildId, userId, {
-        pendingGroup: {
-          name: '',
-          enabled: true,
-          keywords: [],
-          matchMode: 'word',
-          responseType: 'react',
-          responses: [],
-          selectionMode: 'random',
-          enabledChannels: [],
-          groupCooldown: { charges: 0, reloadSeconds: 1 },
-          keywordCooldown: { charges: 0, reloadSeconds: 0 },
-        }
-      });
-
-      // Navigate to editor panel
+      startDraft(guildId, userId);
       const editorPanel = await import('./editor');
       return editorPanel.default.callback(context);
     }
@@ -269,7 +259,7 @@ const listPanel: PanelOptions = {
     // Handle edit group (buttonId format: edit_<groupId>)
     if (buttonId.startsWith(`${BTN.EDIT}_`)) {
       const groupId = buttonId.replace(`${BTN.EDIT}_`, '');
-      setEditingGroupId(guildId, userId, groupId);
+      openGroup(guildId, userId, groupId);
 
       // Navigate to editor panel
       const editorPanel = await import('./editor');

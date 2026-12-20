@@ -74,6 +74,7 @@ export function createGroup(guildId: string, group: Partial<ResponseGroup>): Res
   }
 
   const newGroup: ResponseGroup = {
+    ...group,
     id: generateGroupId(),
     name: group.name || 'New Group',
     enabled: group.enabled ?? true,
@@ -83,12 +84,8 @@ export function createGroup(guildId: string, group: Partial<ResponseGroup>): Res
     responses: group.responses || [],
     selectionMode: group.selectionMode || 'random',
     enabledChannels: group.enabledChannels || [],
-    commandName: group.commandName,
-    argumentMapping: group.argumentMapping,
     groupCooldown: group.groupCooldown || { charges: 0, reloadSeconds: 1 },
     keywordCooldown: group.keywordCooldown || { charges: 0, reloadSeconds: 0 },
-    cooldownTyped: group.cooldownTyped,
-    trackHistory: group.trackHistory,
     oncePerMember: group.oncePerMember === true,
   };
 

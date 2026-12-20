@@ -44,12 +44,19 @@ import {
   getPanelState,
   updatePanelState,
   getEditingGroupId,
-  setEditingGroupId,
   clearPanelState,
+  groupKeyOf,
+  isOpenGroup,
+  formIdOf,
+  formKeyOf,
+  otherGroupWarning,
 } from '../utils/pageState';
 import { ResponseGroup, MatchMode, ResponseType, usesKeywords, activeKeywords } from '../types/responseManager';
 import { reloadText } from '../utils/cooldownForm';
-import { hasResponse, keywordsButton, partButton } from '../utils/buttonStyles';
+import { WARNING_EMOJI, createBlockers, hasKeptCooldown, hasResponse, keywordsButton, partButton } from '../utils/buttonStyles';
+import { chanceText, rolledChance } from '../utils/chance';
+import { stickerLine } from '../utils/stickers';
+import { changeResponseType, emojiLine, reactIcon, responseTypeMenu } from '../utils/typedResponses';
 import { formatResponsePreview } from '../utils/responseVariables';
 import {
   EDITOR_PANEL_ID,
@@ -108,14 +115,32 @@ function getMatchModeDisplay(mode: MatchMode): string {
 /**
  * Get response type display with emoji
  */
-function getResponseTypeDisplay(type: ResponseType): string {
+function getResponseTypeDisplay(group: Partial<ResponseGroup>): string {
+  const type = group.responseType || 'react';
   switch (type) {
-    case 'react': return '😀 React with Emoji';
+    case 'react': return `${reactIcon(group.responses)} React with Emoji`;
     case 'reply': return '💬 Reply to Message';
     case 'respond': return '📤 Send Response';
     case 'command': return '⚡ Trigger Command';
+    case 'sticker': return '🏷️ Reply with Sticker';
     default: return type;
   }
+}
+
+/** The Limits line in short: what is set of group cooldown, keyword cooldown, chance and once per member. */
+function limitsSummary(group: Partial<ResponseGroup>): { text: string; kept: boolean } {
+  const parts: string[] = [];
+  const groupCd = group.groupCooldown || { charges: 0, reloadSeconds: 1 };
+  const keywordCd = group.keywordCooldown || { charges: 0, reloadSeconds: 0 };
+  if (groupCd.charges > 0) parts.push(`Group: ${groupCd.charges}/${reloadText(groupCd.reloadSeconds)}`);
+  if (activeKeywords(group).length > 1 && keywordCd.charges > 0) {
+    parts.push(`Keyword: ${keywordCd.charges}/${reloadText(keywordCd.reloadSeconds)}`);
+  }
+  if (rolledChance(group.chance) !== null) parts.push(`Chance: ${chanceText(group.chance)}`);
+  if (group.oncePerMember === true) parts.push('Once per member');
+  const kept = group.chanceTyped !== undefined || hasKeptCooldown(group);
+  const text = parts.length > 0 ? parts.join(' | ') : 'None';
+  return { text: kept ? `${text} | ${WARNING_EMOJI} a typed value was not used` : text, kept };
 }
 
 /**
@@ -213,10 +238,14 @@ function buildEditorContainer(
     responsePreview = `-# Command: \`/${group.commandName}\``;
   } else if (group.responses && group.responses.length > 0) {
     let preview: string;
-    if (group.responseType === 'react') {
-      // Use stored displayValue for emojis
-      const emojis = group.responses.slice(0, 3).map(r => r.displayValue || r.value);
-      preview = emojis.join(' ') + (group.responses.length > 3 ? ` +${group.responses.length - 3}` : '');
+    if (group.responseType === 'react' || group.responseType === 'sticker') {
+      const usable = group.responses.filter(r => !r.problem);
+      const kept = group.responses.length - usable.length;
+      const shown = group.responseType === 'react'
+        ? usable.slice(0, 3).map(emojiLine).join(' ')
+        : usable.slice(0, 3).map(stickerLine).join(', ');
+      const names = shown + (usable.length > 3 ? ` +${usable.length - 3}` : '');
+      preview = [names, kept > 0 ? `${WARNING_EMOJI} ${kept} to fix` : ''].filter(Boolean).join(' | ');
     } else {
       // Use formatted preview for reply/respond (highlights variables in bold)
       preview = group.responses.length === 1
@@ -232,7 +261,7 @@ function buildEditorContainer(
   container.addSectionComponents(
     new SectionBuilder()
       .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(`${getResponseTypeDisplay(group.responseType || 'react')}`),
+        new TextDisplayBuilder().setContent(getResponseTypeDisplay(group)),
         new TextDisplayBuilder().setContent(responsePreview)
       )
       .setButtonAccessory(
@@ -245,72 +274,24 @@ function buildEditorContainer(
       )
   );
 
-  // Cooldown section with edit button accessory
-  const groupCd = group.groupCooldown || { charges: 0, reloadSeconds: 1 };
-  const keywordCd = group.keywordCooldown || { charges: 0, reloadSeconds: 0 };
-  const hasMultiKeywords = activeKeywords(group).length > 1;
-
-  let cooldownPreview: string;
-  if (groupCd.charges === 0 && (!hasMultiKeywords || (keywordCd.charges === 0 && keywordCd.reloadSeconds === 0))) {
-    cooldownPreview = `-# Default (${reloadText(groupCd.reloadSeconds)} group reload)`;
-  } else {
-    const parts: string[] = [];
-    const gCharges = groupCd.charges === 0 ? '∞' : groupCd.charges;
-    parts.push(`Group: ${gCharges}/${reloadText(groupCd.reloadSeconds)}`);
-    if (hasMultiKeywords && (keywordCd.charges > 0 || keywordCd.reloadSeconds > 0)) {
-      const kCharges = keywordCd.charges === 0 ? '∞' : keywordCd.charges;
-      parts.push(`Keyword: ${kCharges}/${reloadText(keywordCd.reloadSeconds)}`);
-    }
-    cooldownPreview = `-# ${parts.join(' | ')}`;
-  }
-
+  const limits = limitsSummary(group);
+  const limitsButton = new ButtonBuilder()
+    .setCustomId(`panel_${EDITOR_PANEL_ID}_btn_${BTN.EDIT_COOLDOWN}`)
+    .setLabel('Configure')
+    .setStyle(ButtonStyle.Secondary);
+  if (limits.kept) limitsButton.setEmoji(WARNING_EMOJI);
   container.addSectionComponents(
     new SectionBuilder()
       .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(`⏱️ **Cooldown**`),
-        new TextDisplayBuilder().setContent(cooldownPreview)
+        new TextDisplayBuilder().setContent(`⏱️ **Limits**`),
+        new TextDisplayBuilder().setContent(`-# ${limits.text}`)
       )
-      .setButtonAccessory(
-        new ButtonBuilder()
-          .setCustomId(`panel_${EDITOR_PANEL_ID}_btn_${BTN.EDIT_COOLDOWN}`)
-          .setLabel('Configure')
-          .setStyle(ButtonStyle.Secondary)
-      )
-  );
-
-  const oncePerMember = group.oncePerMember === true;
-  container.addSectionComponents(
-    new SectionBuilder()
-      .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(`👤 **Once per Member:** ${oncePerMember ? 'Enabled' : 'Disabled'}`),
-        new TextDisplayBuilder().setContent(oncePerMember
-          ? '-# Each member is answered once in each channel. Members who wrote before this was enabled are answered once too, since the bot has no list of them. Disabling it keeps the list of who was answered.'
-          : '-# When enabled, each member is answered once in each channel, also members who wrote before, since the bot has no list of them.')
-      )
-      .setButtonAccessory(
-        new ButtonBuilder()
-          .setCustomId(`panel_${EDITOR_PANEL_ID}_btn_${BTN.TOGGLE_ONCE}`)
-          .setLabel(oncePerMember ? 'Disable' : 'Enable')
-          .setStyle(oncePerMember ? ButtonStyle.Success : ButtonStyle.Secondary)
-      )
+      .setButtonAccessory(limitsButton)
   );
 
   container.addSeparatorComponents(createSeparator());
 
-  // Response type dropdown
-  container.addActionRowComponents(
-    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-      new StringSelectMenuBuilder()
-        .setCustomId(`panel_${EDITOR_PANEL_ID}_dropdown_${DROPDOWN.RESPONSE_TYPE}`)
-        .setPlaceholder('Change response type...')
-        .addOptions([
-          { label: '😀 React with Emoji', value: 'react', description: 'Add emoji reaction to message', default: group.responseType === 'react' },
-          { label: '💬 Reply to Message', value: 'reply', description: 'Reply directly to the message', default: group.responseType === 'reply' },
-          { label: '📤 Send Response', value: 'respond', description: 'Send a new message in channel', default: group.responseType === 'respond' },
-          { label: '⚡ Trigger Command', value: 'command', description: 'Execute a slash command', default: group.responseType === 'command' },
-        ])
-    )
-  );
+  container.addActionRowComponents(responseTypeMenu(EDITOR_PANEL_ID, group.responseType));
 
   // Match mode dropdown
   container.addActionRowComponents(
@@ -350,6 +331,12 @@ function buildEditorContainer(
       )
     );
   } else {
+    const blockers = isNew ? createBlockers(group) : [];
+    if (blockers.length > 0) {
+      container.addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(`-# ${WARNING_EMOJI} Create is off until the group has ${blockers.join(', ')}.`)
+      );
+    }
     const actionButtons: ButtonBuilder[] = [];
 
     actionButtons.push(
@@ -365,7 +352,7 @@ function buildEditorContainer(
     if (isNew) {
       actionButtons.push(
         createButton(`panel_${EDITOR_PANEL_ID}_btn_${BTN.SAVE}`, '✅ Create', ButtonStyle.Success)
-          .setDisabled(!group.name || group.name.trim().length === 0)
+          .setDisabled(blockers.length > 0)
       );
     }
 
@@ -450,23 +437,10 @@ const editorPanel: PanelOptions = {
       return buildEditorResponse(context);
     }
 
-    if (buttonId === BTN.TOGGLE_ONCE) {
-      const oncePerMember = group.oncePerMember !== true;
-      if (isNew) {
-        const state = getPanelState(guildId, userId);
-        updatePanelState(guildId, userId, {
-          pendingGroup: { ...state.pendingGroup, oncePerMember }
-        });
-      } else {
-        updateGroup(guildId, (group as ResponseGroup).id, { oncePerMember });
-      }
-      return buildEditorResponse(context);
-    }
-
     // Edit name - show modal
     if (buttonId === BTN.EDIT_NAME) {
       const modal = new ModalBuilder()
-        .setCustomId(`panel_${EDITOR_PANEL_ID}_modal_${MODAL.GROUP_NAME}`)
+        .setCustomId(`panel_${EDITOR_PANEL_ID}_modal_${formIdOf(guildId, userId, MODAL.GROUP_NAME)}`)
         .setTitle('Edit Group Name')
         .addComponents(
           new ActionRowBuilder<TextInputBuilder>().addComponents(
@@ -551,14 +525,21 @@ const editorPanel: PanelOptions = {
 
     // Save new group
     if (buttonId === BTN.SAVE && isNew) {
-      if (!group.name || group.name.trim().length === 0) {
+      if (createBlockers(group).length > 0) {
         return buildEditorResponse(context);
       }
 
+      const draftKey = groupKeyOf(guildId, userId);
       const newGroup = createGroup(guildId, group);
       if (newGroup) {
-        setEditingGroupId(guildId, userId, newGroup.id);
-        updatePanelState(guildId, userId, { pendingGroup: undefined });
+        const refused = getPanelState(guildId, userId).refusedResponse;
+        updatePanelState(guildId, userId, {
+          editingGroupId: newGroup.id,
+          pendingGroup: undefined,
+          draftId: undefined,
+          createdFromDraft: draftKey,
+          refusedResponse: refused?.groupKey === draftKey ? { ...refused, groupKey: newGroup.id } : refused,
+        });
       }
       return buildEditorResponse(context);
     }
@@ -572,16 +553,7 @@ const editorPanel: PanelOptions = {
     const { group, isNew } = getEditingGroup(context);
 
     if (dropdownId === DROPDOWN.RESPONSE_TYPE) {
-      const newType = values[0] as ResponseType;
-
-      if (isNew) {
-        const state = getPanelState(guildId, userId);
-        updatePanelState(guildId, userId, {
-          pendingGroup: { ...state.pendingGroup, responseType: newType }
-        });
-      } else {
-        updateGroup(guildId, (group as ResponseGroup).id, { responseType: newType });
-      }
+      await changeResponseType(context, group, isNew, values[0] as ResponseType);
     }
 
     if (dropdownId === DROPDOWN.MATCH_MODE) {
@@ -627,8 +599,12 @@ const editorPanel: PanelOptions = {
       return buildEditorResponse(context);
     }
 
-    if (modalId === MODAL.GROUP_NAME) {
+    const sentKey = formKeyOf(modalId, MODAL.GROUP_NAME);
+    if (sentKey !== null) {
       const name = interaction.fields.getTextInputValue('name').trim();
+      if (!isOpenGroup(guildId, userId, sentKey)) {
+        return { ...buildEditorResponse(context), notification: otherGroupWarning(name) };
+      }
 
       if (isNew) {
         const state = getPanelState(guildId, userId);

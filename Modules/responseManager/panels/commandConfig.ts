@@ -37,7 +37,8 @@ import {
   getOptionTypeDisplay,
   CommandInfo,
 } from '../utils/commandUtils';
-import { ResponseGroup, activeKeywords } from '../types/responseManager';
+import { resolveEmojisInText, truncateWithEmojis } from '@internal/utils/emojiHandler';
+import { ArgumentMapping, ResponseGroup, activeKeywords } from '../types/responseManager';
 import {
   COMMAND_CONFIG_PANEL_ID,
   EDITOR_PANEL_ID,
@@ -71,6 +72,74 @@ function isPendingGroup(context: PanelContext): boolean {
   const guildId = context.guildId!;
   const userId = context.userId;
   return !getEditingGroupId(guildId, userId);
+}
+
+const MAPPING_VALUE_CHARS = 100;
+const MAPPING_NAME_CHARS = 32;
+const MAPPINGS_TEXT_CHARS = 1800;
+
+/** The Current Mappings text, kept within one text display, with a count of the mappings it cuts. */
+function mappingsText(context: PanelContext, mapping: Record<string, ArgumentMapping>): string {
+  const guild = context.client?.guilds?.cache?.get(context.guildId ?? '') ?? null;
+  const entries = Object.entries(mapping);
+  const lines: string[] = [];
+  let used = 0;
+  let cut = 0;
+  for (const [arg, m] of entries) {
+    const full = m.source === 'variable' || !context.client ? m.value : resolveEmojisInText(m.value, context.client, guild);
+    const shown = truncateWithEmojis(full, MAPPING_VALUE_CHARS);
+    const name = truncateWithEmojis(arg, MAPPING_NAME_CHARS);
+    const line = `• ${name} → ${m.source === 'variable' ? `\`{${shown}}\`` : `"${shown}"`}`;
+    if (used + line.length + 1 > MAPPINGS_TEXT_CHARS) break;
+    lines.push(line);
+    used += line.length + 1;
+    if (shown !== full || name !== arg) cut++;
+  }
+  const notFull = cut + entries.length - lines.length;
+  const note = notFull === 0
+    ? ''
+    : `\n-# ${notFull} of ${entries.length} mappings ${notFull === 1 ? 'is' : 'are'} not shown in full here; Map Arguments shows each one.`;
+  return `**Current Mappings:**\n${lines.join('\n')}${note}`;
+}
+
+const OPTION_NAME_CHARS = 32;
+const OPTIONS_TEXT_CHARS = 1000;
+const VARIABLE_NAME_CHARS = 32;
+const VARIABLES_TEXT_CHARS = 600;
+
+function fitEntries(entries: Array<{ text: string; cut: boolean }>, separator: string, cap: number): { shown: string[]; notFull: number } {
+  const shown: string[] = [];
+  let used = 0;
+  let cut = 0;
+  for (const entry of entries) {
+    if (used + entry.text.length + separator.length > cap) break;
+    shown.push(entry.text);
+    used += entry.text.length + separator.length;
+    if (entry.cut) cut++;
+  }
+  return { shown, notFull: cut + entries.length - shown.length };
+}
+
+function optionsText(options: CommandInfo['options']): string {
+  const { shown, notFull } = fitEntries(options.map(o => {
+    const name = truncateWithEmojis(o.name, OPTION_NAME_CHARS);
+    return { text: `• **${name}**${o.required ? '*' : ''} (${getOptionTypeDisplay(o.type)})`, cut: name !== o.name };
+  }), '\n', OPTIONS_TEXT_CHARS);
+  const note = notFull === 0
+    ? ''
+    : `\n-# ${notFull} of ${options.length} arguments ${notFull === 1 ? 'is' : 'are'} not shown in full here; Map Arguments shows each one.`;
+  return `**Arguments:**\n${shown.join('\n')}${note}\n-# *\\* = required*`;
+}
+
+function variablesText(variables: string[]): string {
+  const { shown, notFull } = fitEntries(variables.map(v => {
+    const name = truncateWithEmojis(v, VARIABLE_NAME_CHARS);
+    return { text: `\`{${name}}\``, cut: name !== v };
+  }), ', ', VARIABLES_TEXT_CHARS);
+  const note = notFull === 0
+    ? ''
+    : `\n-# ${notFull} of ${variables.length} variables ${notFull === 1 ? 'is' : 'are'} not shown in full here.`;
+  return `**Available Variables:** ${shown.join(', ')}${note}`;
 }
 
 /**
@@ -108,11 +177,8 @@ async function buildCommandConfigContainer(
 
       // Show command options
       if (cmdInfo.options.length > 0) {
-        const optionsList = cmdInfo.options
-          .map(o => `• **${o.name}**${o.required ? '*' : ''} (${getOptionTypeDisplay(o.type)})`)
-          .join('\n');
         container.addTextDisplayComponents(
-          new TextDisplayBuilder().setContent(`**Arguments:**\n${optionsList}\n-# *\\* = required*`)
+          new TextDisplayBuilder().setContent(optionsText(cmdInfo.options))
         );
       } else {
         container.addTextDisplayComponents(
@@ -122,14 +188,8 @@ async function buildCommandConfigContainer(
 
       // Show current mappings if any
       if (group.argumentMapping && Object.keys(group.argumentMapping).length > 0) {
-        const mappingsList = Object.entries(group.argumentMapping)
-          .map(([arg, mapping]) => {
-            const value = mapping.source === 'variable' ? `\`{${mapping.value}}\`` : `"${mapping.value}"`;
-            return `• ${arg} → ${value}`;
-          })
-          .join('\n');
         container.addTextDisplayComponents(
-          new TextDisplayBuilder().setContent(`**Current Mappings:**\n${mappingsList}`)
+          new TextDisplayBuilder().setContent(mappingsText(context, group.argumentMapping))
         );
       }
 
@@ -139,7 +199,7 @@ async function buildCommandConfigContainer(
 
       if (allVars.size > 0) {
         container.addTextDisplayComponents(
-          new TextDisplayBuilder().setContent(`**Available Variables:** ${[...allVars].map(v => `\`{${v}}\``).join(', ')}`)
+          new TextDisplayBuilder().setContent(variablesText([...allVars]))
         );
       }
     } else {

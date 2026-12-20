@@ -159,6 +159,7 @@ const handleMessage = makeMessageHandler({
   }),
   recordHistory: recordResponse,
   log: line => console.warn(line),
+  random: () => Math.random(),
 });
 
 /**

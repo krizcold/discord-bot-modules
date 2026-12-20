@@ -11,6 +11,7 @@ import {
   normalizeAnswered,
 } from './answered';
 import type { Respond } from './responders';
+import { rolledChance, winsRoll } from './chance';
 
 export interface MessageFlowDeps {
   getEnabledGroups(guildId: string): ResponseGroup[];
@@ -22,13 +23,15 @@ export interface MessageFlowDeps {
   respond: Respond;
   recordHistory(guildId: string, entry: Omit<ResponseHistoryEntry, 'timestamp'>): void;
   log(line: string): void;
+  /** A number from 0 up to but not including 1, for a group with a chance. */
+  random(): number;
 }
 
 type Claim = 'claimed' | 'used' | 'failed';
 
 function hasResponse(group: ResponseGroup): boolean {
   if (group.responseType === 'command') return Boolean(group.commandName);
-  return (group.responses?.length ?? 0) > 0;
+  return (group.responses ?? []).some(r => !r.problem);
 }
 
 function canSatisfyGroupResponses(
@@ -112,6 +115,9 @@ export function makeMessageHandler(deps: MessageFlowDeps) {
         if (used === null) return;
         if (used) continue;
       }
+
+      const chance = rolledChance(group.chance);
+      if (chance !== null && !winsRoll(chance, deps.random())) continue;
 
       if (!deps.canTrigger(guildId, group, keyword)) return;
 

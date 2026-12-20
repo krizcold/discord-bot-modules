@@ -22,12 +22,13 @@ export type Respond = (
 ) => Promise<Answer>;
 
 function nextResponse(deps: ResponderDeps, group: ResponseGroup): { response: ResponseItem; newIndex?: number } | null {
-  if (!group.responses || group.responses.length === 0) return null;
+  const responses = (group.responses ?? []).filter(r => !r.problem);
+  if (responses.length === 0) return null;
   if (group.selectionMode === 'random') {
-    return { response: group.responses[deps.pickIndex(group.responses.length)] };
+    return { response: responses[deps.pickIndex(responses.length)] };
   }
-  const nextIdx = ((group.lastSequenceIndex ?? -1) + 1) % group.responses.length;
-  return { response: group.responses[nextIdx], newIndex: nextIdx };
+  const nextIdx = ((group.lastSequenceIndex ?? -1) + 1) % responses.length;
+  return { response: responses[nextIdx], newIndex: nextIdx };
 }
 
 function advance(deps: ResponderDeps, guildId: string, group: ResponseGroup, newIndex: number | undefined): void {
@@ -60,6 +61,19 @@ export function makeRespond(deps: ResponderDeps): Respond {
       }
       advance(deps, guildId, group, next.newIndex);
       return { sent: true, value: next.response.displayValue ?? null };
+    }
+
+    if (group.responseType === 'sticker') {
+      const name = next.response.displayValue ?? next.response.value;
+      try {
+        await message.reply({ stickers: [next.response.value], allowedMentions: { parse: [], repliedUser: false } });
+      } catch (error) {
+        const code = (error as { code?: unknown })?.code;
+        deps.log(`[ResponseManager] Failed to reply with the sticker "${name}"${code !== undefined ? ` (Discord code ${code})` : ''}: ${describeError(error)}`);
+        return { sent: false };
+      }
+      advance(deps, guildId, group, next.newIndex);
+      return { sent: true, value: name };
     }
 
     const text = deps.inject(next.response.value, context);

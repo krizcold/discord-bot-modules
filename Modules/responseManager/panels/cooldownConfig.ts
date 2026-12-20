@@ -1,7 +1,7 @@
 /**
- * Response Manager - Cooldown Config Panel
+ * Response Manager - Limits Panel
  *
- * Configure group and per-keyword cooldowns with charges system.
+ * Group and per-keyword cooldowns with charges, the chance to answer, and once per member.
  * - Group cooldown: applies to all triggers (default 1s, infinite charges)
  * - Keyword cooldown: per-keyword rate limit (only if >1 keyword)
  * - 0 charges = infinite (no limit)
@@ -30,9 +30,15 @@ import {
   getPanelState,
   updatePanelState,
   getEditingGroupId,
+  groupKeyOf,
+  isOpenGroup,
+  formKeyOf,
+  otherGroupWarning,
 } from '../utils/pageState';
 import { ResponseGroup, CooldownConfig, CooldownTyped, usesKeywords, activeKeywords } from '../types/responseManager';
-import { createCooldownModal, keptLines, readCooldownForm, reloadText } from '../utils/cooldownForm';
+import { createChanceModal, createCooldownModal, keptLines, readCooldownForm, reloadText } from '../utils/cooldownForm';
+import { chanceKeptLine, chanceText, readChanceForm } from '../utils/chance';
+import { WARNING_EMOJI } from '../utils/buttonStyles';
 import {
   COOLDOWN_PANEL_ID,
   BTN,
@@ -96,10 +102,10 @@ function buildCooldownContainer(
 
   // Title
   container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(`## ⏱️ Cooldown Configuration`)
+    new TextDisplayBuilder().setContent(`## ⏱️ Limits`)
   );
   container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(`-# Rate limiting for response triggers`)
+    new TextDisplayBuilder().setContent(`-# How often this group answers`)
   );
 
   container.addSeparatorComponents(createSeparator());
@@ -109,7 +115,7 @@ function buildCooldownContainer(
   container.addSectionComponents(
     new SectionBuilder()
       .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(`**🔷 Group Cooldown**`),
+        new TextDisplayBuilder().setContent(`**⌛ Group Cooldown**`),
         new TextDisplayBuilder().setContent(`-# ${formatCooldown(groupCooldown)}`),
         new TextDisplayBuilder().setContent(withKept(`-# *Applies to all triggers from this group*`, group.cooldownTyped?.group, groupCooldown))
       )
@@ -131,7 +137,7 @@ function buildCooldownContainer(
   container.addSectionComponents(
     new SectionBuilder()
       .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(`**🔹 Per-Keyword Cooldown**`),
+        new TextDisplayBuilder().setContent(`**⏲️ Per-Keyword Cooldown**`),
         new TextDisplayBuilder().setContent(`-# ${keywordStatusText}`),
         new TextDisplayBuilder().setContent(withKept(`-# *Independent cooldown for each keyword*`, group.cooldownTyped?.keyword, keywordCooldown))
       )
@@ -141,6 +147,39 @@ function buildCooldownContainer(
           .setLabel('Edit')
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(!hasMultipleKeywords)
+      )
+  );
+
+  const chanceKept = chanceKeptLine(group.chanceTyped, group.chance);
+  const chanceEdit = new ButtonBuilder()
+    .setCustomId(`panel_${COOLDOWN_PANEL_ID}_btn_${BTN.EDIT_CHANCE}`)
+    .setLabel('Edit')
+    .setStyle(ButtonStyle.Secondary);
+  if (chanceKept) chanceEdit.setEmoji(WARNING_EMOJI);
+  container.addSectionComponents(
+    new SectionBuilder()
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(`**🎲 Chance**`),
+        new TextDisplayBuilder().setContent(`-# \`${chanceText(group.chance)}\``),
+        new TextDisplayBuilder().setContent([`-# *Share of matching messages this group answers*`, ...(chanceKept ? [`-# ${chanceKept}`] : [])].join('\n'))
+      )
+      .setButtonAccessory(chanceEdit)
+  );
+
+  const oncePerMember = group.oncePerMember === true;
+  container.addSectionComponents(
+    new SectionBuilder()
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(`👤 **Once per Member:** ${oncePerMember ? 'Enabled' : 'Disabled'}`),
+        new TextDisplayBuilder().setContent(oncePerMember
+          ? '-# Each member is answered once in each channel. Members who wrote before this was enabled are answered once too, since the bot has no list of them. Disabling it keeps the list of who was answered.'
+          : '-# When enabled, each member is answered once in each channel, also members who wrote before, since the bot has no list of them.')
+      )
+      .setButtonAccessory(
+        new ButtonBuilder()
+          .setCustomId(`panel_${COOLDOWN_PANEL_ID}_btn_${BTN.TOGGLE_ONCE}`)
+          .setLabel(oncePerMember ? 'Disable' : 'Enable')
+          .setStyle(oncePerMember ? ButtonStyle.Success : ButtonStyle.Secondary)
       )
   );
 
@@ -179,8 +218,8 @@ function withKept(line: string, typed: CooldownTyped | undefined, inForce: Coold
 
 const cooldownConfigPanel: PanelOptions = {
   id: COOLDOWN_PANEL_ID,
-  name: 'Cooldown Configuration',
-  description: 'Configure rate limiting for response triggers',
+  name: 'Limits',
+  description: 'Cooldowns, chance and once per member of a response group',
   category: 'Settings',
 
   showInAdminPanel: false,
@@ -191,11 +230,33 @@ const cooldownConfigPanel: PanelOptions = {
   },
 
   handleButton: async (context: PanelContext, buttonId: string): Promise<PanelResponse | null> => {
-    const { group } = getEditingGroup(context);
+    const { group, isNew } = getEditingGroup(context);
+    const key = groupKeyOf(context.guildId!, context.userId);
+
+    if (buttonId === BTN.EDIT_CHANCE) {
+      const modal = createChanceModal(key, group.chance, group.chanceTyped);
+      if (context.interaction && 'showModal' in context.interaction) {
+        await context.interaction.showModal(modal);
+      }
+      return null;
+    }
+
+    if (buttonId === BTN.TOGGLE_ONCE) {
+      const guildId = context.guildId!;
+      const userId = context.userId;
+      const oncePerMember = group.oncePerMember !== true;
+      if (isNew) {
+        const state = getPanelState(guildId, userId);
+        updatePanelState(guildId, userId, { pendingGroup: { ...state.pendingGroup, oncePerMember } });
+      } else {
+        updateGroup(guildId, (group as ResponseGroup).id, { oncePerMember });
+      }
+      return buildCooldownResponse(context);
+    }
 
     // Edit group cooldown
     if (buttonId === BTN.EDIT_GROUP_COOLDOWN) {
-      const modal = createCooldownModal('group', group.groupCooldown, group.cooldownTyped?.group);
+      const modal = createCooldownModal(key, 'group', group.groupCooldown, group.cooldownTyped?.group);
       if (context.interaction && 'showModal' in context.interaction) {
         await context.interaction.showModal(modal);
       }
@@ -204,7 +265,7 @@ const cooldownConfigPanel: PanelOptions = {
 
     // Edit keyword cooldown
     if (buttonId === BTN.EDIT_KEYWORD_COOLDOWN) {
-      const modal = createCooldownModal('keyword', group.keywordCooldown, group.cooldownTyped?.keyword);
+      const modal = createCooldownModal(key, 'keyword', group.keywordCooldown, group.cooldownTyped?.keyword);
       if (context.interaction && 'showModal' in context.interaction) {
         await context.interaction.showModal(modal);
       }
@@ -231,8 +292,29 @@ const cooldownConfigPanel: PanelOptions = {
       return buildCooldownResponse(context);
     }
 
-    const kind = modalId === MODAL.GROUP_COOLDOWN ? 'group' : modalId === MODAL.KEYWORD_COOLDOWN ? 'keyword' : null;
-    if (!kind) return buildCooldownResponse(context);
+    const chanceKey = formKeyOf(modalId, MODAL.CHANCE);
+    const groupCooldownKey = formKeyOf(modalId, MODAL.GROUP_COOLDOWN);
+    const keywordCooldownKey = formKeyOf(modalId, MODAL.KEYWORD_COOLDOWN);
+    const sentKey = chanceKey ?? groupCooldownKey ?? keywordCooldownKey;
+    if (sentKey === null) return buildCooldownResponse(context);
+    if (!isOpenGroup(guildId, userId, sentKey)) {
+      const typed = chanceKey !== null
+        ? interaction.fields.getTextInputValue('chance') ?? ''
+        : `Max charges ${interaction.fields.getTextInputValue('charges').trim()}, Reload time ${interaction.fields.getTextInputValue('reload').trim()}`;
+      return { ...buildCooldownResponse(context), notification: otherGroupWarning(typed) };
+    }
+
+    if (chanceKey !== null) {
+      const updates: Partial<ResponseGroup> = readChanceForm(interaction.fields.getTextInputValue('chance') ?? '', group.chance);
+      if (isNew) {
+        updatePanelState(guildId, userId, { pendingGroup: { ...state.pendingGroup, ...updates } });
+      } else {
+        updateGroup(guildId, (group as ResponseGroup).id, updates);
+      }
+      return buildCooldownResponse(context);
+    }
+
+    const kind = groupCooldownKey !== null ? 'group' : 'keyword';
 
     const configKey = kind === 'group' ? 'groupCooldown' : 'keywordCooldown';
     const stored = group[configKey] || { charges: 0, reloadSeconds: kind === 'group' ? 1 : 0 };

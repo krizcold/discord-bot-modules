@@ -33,6 +33,10 @@ import {
   getPanelState,
   updatePanelState,
   getEditingGroupId,
+  isOpenGroup,
+  formIdOf,
+  formKeyOf,
+  otherGroupWarning,
 } from '../utils/pageState';
 import {
   getAvailableCommands,
@@ -357,7 +361,7 @@ const argumentMappingPanel: PanelOptions = {
     // (modal submission will update the panel)
     if (value === 'static:__prompt__') {
       const modal = new ModalBuilder()
-        .setCustomId(`panel_${ARG_MAPPING_PANEL_ID}_modal_${MODAL.STATIC_VALUE}_${argName}`)
+        .setCustomId(`panel_${ARG_MAPPING_PANEL_ID}_modal_${formIdOf(guildId, userId, MODAL.STATIC_VALUE)}.${argName}`)
         .setTitle(`Set Static Value for ${argName}`)
         .addComponents(
           new ActionRowBuilder<TextInputBuilder>().addComponents(
@@ -416,9 +420,14 @@ const argumentMappingPanel: PanelOptions = {
     }
 
     // Extract argument name from modal ID
-    if (modalId.startsWith(`${MODAL.STATIC_VALUE}_`)) {
-      const argName = modalId.replace(`${MODAL.STATIC_VALUE}_`, '');
+    const sent = formKeyOf(modalId, MODAL.STATIC_VALUE);
+    const dot = sent?.indexOf('.') ?? -1;
+    if (sent && dot > 0) {
+      const argName = sent.slice(dot + 1);
       const value = interaction.fields.getTextInputValue('value').trim();
+      if (!isOpenGroup(guildId, userId, sent.slice(0, dot))) {
+        return { ...(await buildArgMappingResponse(context, getArgPage(guildId, userId))), notification: otherGroupWarning(value) };
+      }
 
       const currentMappings = { ...(group.argumentMapping || {}) };
       currentMappings[argName] = {

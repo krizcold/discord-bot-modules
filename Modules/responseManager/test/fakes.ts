@@ -77,17 +77,27 @@ export interface MessageOptions {
   bot?: boolean;
   system?: boolean;
   fails?: boolean;
+  failCode?: number;
   delayMs?: number;
 }
 
 let messageCount = 0;
 
-export function setup(groups: ResponseGroup[], options: { commandRuns?: boolean } = {}) {
+/** `rolls` are the random numbers the flow gets, in order; a roll nobody planned for fails the test. */
+export function setup(groups: ResponseGroup[], options: { commandRuns?: boolean; rolls?: number[] } = {}) {
   const store = new FakeAnsweredStore();
   const sent: Sent[] = [];
   const logs: string[] = [];
   const history: Omit<ResponseHistoryEntry, 'timestamp'>[] = [];
   const commands: string[] = [];
+  const rolls = [...(options.rolls ?? [])];
+  const rolled: number[] = [];
+  const random = () => {
+    const next = rolls.shift();
+    if (next === undefined) throw new Error('the flow rolled where no roll was planned');
+    rolled.push(next);
+    return next;
+  };
 
   const handleMessage = makeMessageHandler({
     getEnabledGroups: () => groups.filter(g => g.enabled),
@@ -108,6 +118,7 @@ export function setup(groups: ResponseGroup[], options: { commandRuns?: boolean 
     }),
     recordHistory: (_guildId, entry) => { history.push(entry); },
     log: line => { logs.push(line); },
+    random,
   });
 
   function message(opts: MessageOptions = {}): Message {
@@ -115,6 +126,7 @@ export function setup(groups: ResponseGroup[], options: { commandRuns?: boolean 
     const id = opts.id ?? `m${messageCount}`;
     const act = async (kind: Sent['kind'], value: unknown) => {
       if (opts.delayMs) await new Promise(resolve => setTimeout(resolve, opts.delayMs));
+      if (opts.failCode) throw Object.assign(new Error('Unknown Sticker'), { code: opts.failCode });
       if (opts.fails) throw Object.assign(new Error('Missing Permissions'), { code: 50013 });
       sent.push({ kind, value, messageId: id });
     };
@@ -134,5 +146,5 @@ export function setup(groups: ResponseGroup[], options: { commandRuns?: boolean 
 
   const send = (opts: MessageOptions = {}) => handleMessage({} as Client, message(opts));
 
-  return { store, sent, logs, history, commands, send, message, handleMessage };
+  return { store, sent, logs, history, commands, rolled, send, message, handleMessage };
 }

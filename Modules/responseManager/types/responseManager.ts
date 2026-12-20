@@ -20,7 +20,7 @@ export function activeKeywords(group: { matchMode?: MatchMode; keywords?: Keywor
 /**
  * Response types - what action to take when triggered
  */
-export type ResponseType = 'react' | 'reply' | 'respond' | 'command';
+export type ResponseType = 'react' | 'reply' | 'respond' | 'command' | 'sticker';
 
 /**
  * Selection mode for multiple responses
@@ -69,7 +69,12 @@ export interface ResponseItem {
   value: string;
   displayValue?: string;
   inputValue?: string;    // What the user typed (for edit modal)
+  /** Set on a typed sticker or emoji that could not be used; such an item is kept as typed and never sent. */
+  problem?: ResponseProblem;
 }
+
+export type StickerProblem = 'unknown' | 'ambiguous' | 'unavailable' | 'unread';
+export type ResponseProblem = StickerProblem | 'notEmoji';
 
 /**
  * A response group configuration
@@ -97,14 +102,16 @@ export interface ResponseGroup {
   keywordCooldown?: CooldownConfig;
   cooldownTyped?: { group?: CooldownTyped; keyword?: CooldownTyped };
 
-  // Make reply/respond messages ephemeral (only visible to trigger user)
-  ephemeral?: boolean;
-
   // History tracking - record this group's triggers in history (default: true)
   // Set to false for meta-responses like "what did the bot react to?" to avoid loops
   trackHistory?: boolean;
 
   oncePerMember?: boolean;
+
+  /** The share of matching messages the group answers, above 0 and below 1; absent means every time. */
+  chance?: number;
+  /** The chance as typed when it could not be used, kept until it is fixed. */
+  chanceTyped?: string;
 }
 
 /**
@@ -145,6 +152,21 @@ export interface ResponseManagerPanelState {
   responsesPage?: number;
   editingGroupId?: string;
   pendingGroup?: Partial<ResponseGroup>;
+  /** The key of the new group in pendingGroup, made fresh by each New Group. */
+  draftId?: string;
+  /** The key the open stored group had as a new group, so a pop-up opened before Create is still this group's. */
+  createdFromDraft?: string;
+  refusedResponse?: RefusedResponse;
+}
+
+export interface RefusedResponse {
+  groupKey: string;
+  /** The response type the text was typed for: it is offered only while the group has that type. */
+  responseType: ResponseType;
+  slot: 'add' | number;
+  text: string;
+  /** What the answer at slot held as typed when its new text was refused, so the text is never offered for another answer. */
+  answer?: string;
 }
 
 /**

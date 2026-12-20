@@ -41,15 +41,15 @@ test('the formats are a row of three and a row of four buttons, the chosen one g
   for (const action of ['edittime', 'editdate', 'print']) assert.ok(button(response, action), `${action} is on the panel`);
 });
 
-test('the button colours follow the scheme: Edit grey, chosen and Print green, no blue', async () => {
+test('the button colours: Edit Time and Edit Date blue, chosen and Print green, the rest grey', async () => {
   const response = await open();
-  assert.equal(button(response, 'edittime').style, ButtonStyle.Secondary);
-  assert.equal(button(response, 'editdate').style, ButtonStyle.Secondary);
+  assert.equal(button(response, 'edittime').style, ButtonStyle.Primary);
+  assert.equal(button(response, 'editdate').style, ButtonStyle.Primary);
   assert.equal(button(response, 'print').style, ButtonStyle.Success);
   assert.equal(button(response, 'cancel').style, ButtonStyle.Secondary);
   assert.equal(button(response, 'relative').style, ButtonStyle.Secondary);
   assert.equal(button(await press(response, 'relative'), 'relative').style, ButtonStyle.Success);
-  assert.ok(buttonsOf(response).filter(b => b.style === ButtonStyle.Primary).length <= 1);
+  assert.equal(buttonsOf(response).filter(b => b.style === ButtonStyle.Primary).length, 2);
 });
 
 test('a press marks the choice, changes the heading, and the next press keeps it', async () => {

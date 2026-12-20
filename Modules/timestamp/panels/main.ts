@@ -220,12 +220,12 @@ function addComponentsToContainer(container: ContainerBuilder, state: TimestampS
       new ButtonBuilder()
         .setCustomId(buttonId('edittime', state))
         .setLabel('Edit Time')
-        .setStyle(ButtonStyle.Secondary)
+        .setStyle(ButtonStyle.Primary)
         .setEmoji('🕐'),
       new ButtonBuilder()
         .setCustomId(buttonId('editdate', state))
         .setLabel('Edit Date')
-        .setStyle(ButtonStyle.Secondary)
+        .setStyle(ButtonStyle.Primary)
         .setEmoji('📅'),
       new ButtonBuilder()
         .setCustomId(buttonId('relative', state))

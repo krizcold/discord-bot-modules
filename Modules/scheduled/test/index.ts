@@ -7,3 +7,4 @@ import './limits.test';
 import './fixes.test';
 import './round9.test';
 import './colours.test';
+import './reload.test';

@@ -31,6 +31,9 @@ import { allowedMentionsFor, postTexts, roleMentionable } from '../utils/mention
 import { selectNext } from './selection';
 
 const groupTimers = new Map<string, NodeJS.Timeout>();
+const running = new Set<Promise<void>>();
+const STOP_WAIT_MS = 10_000;
+let stopped = false;
 
 // Max setTimeout value (~24.8 days)
 const MAX_TIMEOUT = 2147483647;
@@ -129,13 +132,13 @@ export async function verifyAndUnpinMessage(
 export function scheduleGroup(client: Client, group: Pick<ScheduledGroup, 'id' | 'guildId' | 'enabled' | 'nextSendAt' | 'draft'>): void {
   cancelGroup(group.id);
 
-  if (isDraft(group) || !group.enabled || !group.nextSendAt) return;
+  if (stopped || isDraft(group) || !group.enabled || !group.nextSendAt) return;
 
   const { id: groupId, guildId } = group;
   const delay = group.nextSendAt - Date.now();
 
   if (delay <= 0) {
-    void runTimer(client, guildId, groupId);
+    fire(client, guildId, groupId);
     return;
   }
 
@@ -145,7 +148,7 @@ export function scheduleGroup(client: Client, group: Pick<ScheduledGroup, 'id' |
       const fresh = getGroup(guildId, groupId);
       if (fresh) scheduleGroup(client, fresh);
     }, MAX_TIMEOUT)
-    : setTimeout(() => void runTimer(client, guildId, groupId), delay);
+    : setTimeout(() => fire(client, guildId, groupId), delay);
   groupTimers.set(groupId, timer);
 }
 
@@ -302,6 +305,25 @@ async function deliver(client: Client, group: ScheduledGroup): Promise<SendResul
   }
   markMessageSent(group.guildId, group.id, message.id, inOrder);
   return { sent: true, messageId: message.id, postedId: posted.id };
+}
+
+function fire(client: Client, guildId: string, groupId: string): void {
+  const run: Promise<void> = runTimer(client, guildId, groupId).finally(() => running.delete(run));
+  running.add(run);
+}
+
+/**
+ * The module is unloaded: no timer of this copy fires any more, and a send in progress is waited for, so the next copy
+ * reads what it stored and does not send the same message again.
+ */
+export async function stopScheduler(): Promise<void> {
+  stopped = true;
+  for (const timer of groupTimers.values()) clearTimeout(timer);
+  groupTimers.clear();
+  if (running.size === 0) return;
+  let limit: NodeJS.Timeout | undefined;
+  await Promise.race([Promise.all(running), new Promise<void>(resolve => { limit = setTimeout(resolve, STOP_WAIT_MS); })]);
+  clearTimeout(limit);
 }
 
 /** A timer fired: read the group fresh, send unless it is a draft, paused or gone, and set the next timer. */
@@ -532,6 +554,7 @@ export function calculateNextSend(schedule: ScheduledGroup['schedule'], fromTime
 // ================== INITIALIZATION ==================
 
 export function initializeScheduler(client: Client): void {
+  stopped = false;
   // Load all guilds from data and schedule existing groups
   const { listGuilds } = require('@internal/utils/dataManager');
 

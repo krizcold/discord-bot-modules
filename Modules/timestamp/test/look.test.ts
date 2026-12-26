@@ -11,6 +11,7 @@ import timestampSetupCommand from '../commands/timestamp-setup';
 import { DEFAULT_USER_PREFS } from '../types/timestamp';
 
 // The look the owner asked to keep (2026-12-18), recorded from the module before its setup became one page.
+// Raw Input lost its colours on 2026-12-24: cyan was hard to read on some themes.
 const before = JSON.parse(fs.readFileSync(path.join(__dirname, 'look.json'), 'utf8'));
 
 const MOMENT = Date.UTC(2026, 11, 18, 22, 10, 0);
@@ -75,6 +76,12 @@ describe('the main panel and the posted message look as they did', () => {
       assert.equal(ours.flags, before[`setup ${key}`].flags);
     });
   }
+
+  test('Raw Input shows the date before the time, with no colour codes', async () => {
+    files.set(PREFS, { [USER]: ZONES[0] });
+    const page = await reply(timestampSetupCommand, { day: 3, month: 'June', year: 2027, hour: 9, minute: 5 });
+    assert.ok(textsOf(page).includes('**Raw Input**\n```\n03/06/2027 09:05:00\n```'), textsOf(page));
+  });
 
   test('what Save posts is what /timestamp posts once the zone is stored', async () => {
     const page = await reply(timestampCommand, { hour: 14, minute: 30, day: 2 });

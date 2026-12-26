@@ -2,7 +2,7 @@
   "main utc": [
     {
       "after": "open",
-      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m03:40:00\u001b[0m\n```\n**Timestamp Preview:**\n<t:1797631800:t>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:t>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · None (no date shown)\n-# UTC+5:30 · 3:40:00 am",
+      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n03:40:00\n```\n**Timestamp Preview:**\n<t:1797631800:t>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:t>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · None (no date shown)\n-# UTC+5:30 · 3:40:00 am",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -21,7 +21,7 @@
     },
     {
       "after": "date_long",
-      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m03:40:00\u001b[0m\n```\n**Timestamp Preview:**\n<t:1797631800:f>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:f>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · Long (20 April 2021)\n-# UTC+5:30 · 3:40:00 am",
+      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n03:40:00\n```\n**Timestamp Preview:**\n<t:1797631800:f>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:f>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · Long (20 April 2021)\n-# UTC+5:30 · 3:40:00 am",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -40,7 +40,7 @@
     },
     {
       "after": "time_long",
-      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m03:40:00\u001b[0m\n```\n**Timestamp Preview:** 🔗\n<t:1797631800:D><t:1797631800:T>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:D><t:1797631800:T>```\n**🕐 Time format** · Long (16:20:30)\n**📅 Date format** · Long (20 April 2021)\n-# UTC+5:30 · 3:40:00 am",
+      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n03:40:00\n```\n**Timestamp Preview:** 🔗\n<t:1797631800:D><t:1797631800:T>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:D><t:1797631800:T>```\n**🕐 Time format** · Long (16:20:30)\n**📅 Date format** · Long (20 April 2021)\n-# UTC+5:30 · 3:40:00 am",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -59,7 +59,7 @@
     },
     {
       "after": "date_full",
-      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m03:40:00\u001b[0m\n```\n**Timestamp Preview:**\n⚠️ Invalid format combination\n**Timestamp Result (Copy this!):**\n```Invalid format```\n**🕐 Time format** · Long (16:20:30)\n**📅 Date format** · Full (Tuesday, 20 April 2021)\n-# ⚠️ Print Result is off: Discord has no timestamp for this time and date pair. Choose another one.\n-# UTC+5:30 · 3:40:00 am",
+      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n03:40:00\n```\n**Timestamp Preview:**\n⚠️ Invalid format combination\n**Timestamp Result (Copy this!):**\n```Invalid format```\n**🕐 Time format** · Long (16:20:30)\n**📅 Date format** · Full (Tuesday, 20 April 2021)\n-# ⚠️ Print Result is off: Discord has no timestamp for this time and date pair. Choose another one.\n-# UTC+5:30 · 3:40:00 am",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -78,7 +78,7 @@
     },
     {
       "after": "time_none",
-      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m03:40:00\u001b[0m\n```\n**Timestamp Preview:**\n⚠️ Invalid format combination\n**Timestamp Result (Copy this!):**\n```Invalid format```\n**🕐 Time format** · None (no time shown)\n**📅 Date format** · Full (Tuesday, 20 April 2021)\n-# ⚠️ Print Result is off: Discord has no timestamp for this time and date pair. Choose another one.\n-# UTC+5:30 · 3:40:00 am",
+      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n03:40:00\n```\n**Timestamp Preview:**\n⚠️ Invalid format combination\n**Timestamp Result (Copy this!):**\n```Invalid format```\n**🕐 Time format** · None (no time shown)\n**📅 Date format** · Full (Tuesday, 20 April 2021)\n-# ⚠️ Print Result is off: Discord has no timestamp for this time and date pair. Choose another one.\n-# UTC+5:30 · 3:40:00 am",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -97,7 +97,7 @@
     },
     {
       "after": "date_short",
-      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m03:40:00\u001b[0m\n```\n**Timestamp Preview:**\n<t:1797631800:d>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:d>```\n**🕐 Time format** · None (no time shown)\n**📅 Date format** · Short (20/04/2021)\n-# UTC+5:30 · 3:40:00 am",
+      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n03:40:00\n```\n**Timestamp Preview:**\n<t:1797631800:d>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:d>```\n**🕐 Time format** · None (no time shown)\n**📅 Date format** · Short (20/04/2021)\n-# UTC+5:30 · 3:40:00 am",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -116,7 +116,7 @@
     },
     {
       "after": "relative",
-      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m03:40:00\u001b[0m\n```\n**Timestamp Preview:**\n<t:1797631800:R>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:R>```\n-# UTC+5:30 · 3:40:00 am",
+      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n03:40:00\n```\n**Timestamp Preview:**\n<t:1797631800:R>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:R>```\n-# UTC+5:30 · 3:40:00 am",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -128,7 +128,7 @@
     },
     {
       "after": "relative",
-      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m03:40:00\u001b[0m\n```\n**Timestamp Preview:**\n<t:1797631800:d>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:d>```\n**🕐 Time format** · None (no time shown)\n**📅 Date format** · Short (20/04/2021)\n-# UTC+5:30 · 3:40:00 am",
+      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n03:40:00\n```\n**Timestamp Preview:**\n<t:1797631800:d>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:d>```\n**🕐 Time format** · None (no time shown)\n**📅 Date format** · Short (20/04/2021)\n-# UTC+5:30 · 3:40:00 am",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -147,7 +147,7 @@
     },
     {
       "after": "time_short",
-      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m03:40:00\u001b[0m\n```\n**Timestamp Preview:** 🔗\n<t:1797631800:d><t:1797631800:t>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:d><t:1797631800:t>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · Short (20/04/2021)\n-# UTC+5:30 · 3:40:00 am",
+      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n03:40:00\n```\n**Timestamp Preview:** 🔗\n<t:1797631800:d><t:1797631800:t>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:d><t:1797631800:t>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · Short (20/04/2021)\n-# UTC+5:30 · 3:40:00 am",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -166,7 +166,7 @@
     },
     {
       "after": "edit time",
-      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m18:45:12\u001b[0m\n```\n**Timestamp Preview:** 🔗\n<t:1797686112:d><t:1797686112:t>\n**Timestamp Result (Copy this!):**\n```<t:1797686112:d><t:1797686112:t>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · Short (20/04/2021)\n-# UTC+5:30 · 3:40:00 am",
+      "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n18:45:12\n```\n**Timestamp Preview:** 🔗\n<t:1797686112:d><t:1797686112:t>\n**Timestamp Result (Copy this!):**\n```<t:1797686112:d><t:1797686112:t>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · Short (20/04/2021)\n-# UTC+5:30 · 3:40:00 am",
       "faces": []
     }
   ],
@@ -191,13 +191,13 @@
     }
   ],
   "setup utc": {
-    "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m09:05:00\u001b[0m\n```\n**Timestamp Preview:**\n<t:1797651300:t>\n**Timestamp Result (Copy this!):**\n```<t:1797651300:t>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · None (no date shown)\n-# UTC+5:30 · 3:40:00 am",
+    "text": "## Timestamp Generator\n**User Time [[3:40:00 am](https://time.is/20261219T034000)]** *(UTC+5:30)*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n09:05:00\n```\n**Timestamp Preview:**\n<t:1797651300:t>\n**Timestamp Result (Copy this!):**\n```<t:1797651300:t>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · None (no date shown)\n-# UTC+5:30 · 3:40:00 am",
     "flags": 32832
   },
   "main region": [
     {
       "after": "open",
-      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m19:10:00\u001b[0m\n```\n**Timestamp Preview:**\n<t:1797631800:t>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:t>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · None (no date shown)\n-# Santiago (UTC-3) · 7:10:00 pm",
+      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n19:10:00\n```\n**Timestamp Preview:**\n<t:1797631800:t>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:t>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · None (no date shown)\n-# Santiago (UTC-3) · 7:10:00 pm",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -216,7 +216,7 @@
     },
     {
       "after": "date_long",
-      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m19:10:00\u001b[0m\n```\n**Timestamp Preview:**\n<t:1797631800:f>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:f>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · Long (20 April 2021)\n-# Santiago (UTC-3) · 7:10:00 pm",
+      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n19:10:00\n```\n**Timestamp Preview:**\n<t:1797631800:f>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:f>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · Long (20 April 2021)\n-# Santiago (UTC-3) · 7:10:00 pm",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -235,7 +235,7 @@
     },
     {
       "after": "time_long",
-      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m19:10:00\u001b[0m\n```\n**Timestamp Preview:** 🔗\n<t:1797631800:D><t:1797631800:T>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:D><t:1797631800:T>```\n**🕐 Time format** · Long (16:20:30)\n**📅 Date format** · Long (20 April 2021)\n-# Santiago (UTC-3) · 7:10:00 pm",
+      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n19:10:00\n```\n**Timestamp Preview:** 🔗\n<t:1797631800:D><t:1797631800:T>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:D><t:1797631800:T>```\n**🕐 Time format** · Long (16:20:30)\n**📅 Date format** · Long (20 April 2021)\n-# Santiago (UTC-3) · 7:10:00 pm",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -254,7 +254,7 @@
     },
     {
       "after": "date_full",
-      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m19:10:00\u001b[0m\n```\n**Timestamp Preview:**\n⚠️ Invalid format combination\n**Timestamp Result (Copy this!):**\n```Invalid format```\n**🕐 Time format** · Long (16:20:30)\n**📅 Date format** · Full (Tuesday, 20 April 2021)\n-# ⚠️ Print Result is off: Discord has no timestamp for this time and date pair. Choose another one.\n-# Santiago (UTC-3) · 7:10:00 pm",
+      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n19:10:00\n```\n**Timestamp Preview:**\n⚠️ Invalid format combination\n**Timestamp Result (Copy this!):**\n```Invalid format```\n**🕐 Time format** · Long (16:20:30)\n**📅 Date format** · Full (Tuesday, 20 April 2021)\n-# ⚠️ Print Result is off: Discord has no timestamp for this time and date pair. Choose another one.\n-# Santiago (UTC-3) · 7:10:00 pm",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -273,7 +273,7 @@
     },
     {
       "after": "time_none",
-      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m19:10:00\u001b[0m\n```\n**Timestamp Preview:**\n⚠️ Invalid format combination\n**Timestamp Result (Copy this!):**\n```Invalid format```\n**🕐 Time format** · None (no time shown)\n**📅 Date format** · Full (Tuesday, 20 April 2021)\n-# ⚠️ Print Result is off: Discord has no timestamp for this time and date pair. Choose another one.\n-# Santiago (UTC-3) · 7:10:00 pm",
+      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n19:10:00\n```\n**Timestamp Preview:**\n⚠️ Invalid format combination\n**Timestamp Result (Copy this!):**\n```Invalid format```\n**🕐 Time format** · None (no time shown)\n**📅 Date format** · Full (Tuesday, 20 April 2021)\n-# ⚠️ Print Result is off: Discord has no timestamp for this time and date pair. Choose another one.\n-# Santiago (UTC-3) · 7:10:00 pm",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -292,7 +292,7 @@
     },
     {
       "after": "date_short",
-      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m19:10:00\u001b[0m\n```\n**Timestamp Preview:**\n<t:1797631800:d>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:d>```\n**🕐 Time format** · None (no time shown)\n**📅 Date format** · Short (20/04/2021)\n-# Santiago (UTC-3) · 7:10:00 pm",
+      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n19:10:00\n```\n**Timestamp Preview:**\n<t:1797631800:d>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:d>```\n**🕐 Time format** · None (no time shown)\n**📅 Date format** · Short (20/04/2021)\n-# Santiago (UTC-3) · 7:10:00 pm",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -311,7 +311,7 @@
     },
     {
       "after": "relative",
-      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m19:10:00\u001b[0m\n```\n**Timestamp Preview:**\n<t:1797631800:R>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:R>```\n-# Santiago (UTC-3) · 7:10:00 pm",
+      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n19:10:00\n```\n**Timestamp Preview:**\n<t:1797631800:R>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:R>```\n-# Santiago (UTC-3) · 7:10:00 pm",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -323,7 +323,7 @@
     },
     {
       "after": "relative",
-      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m19:10:00\u001b[0m\n```\n**Timestamp Preview:**\n<t:1797631800:d>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:d>```\n**🕐 Time format** · None (no time shown)\n**📅 Date format** · Short (20/04/2021)\n-# Santiago (UTC-3) · 7:10:00 pm",
+      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n19:10:00\n```\n**Timestamp Preview:**\n<t:1797631800:d>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:d>```\n**🕐 Time format** · None (no time shown)\n**📅 Date format** · Short (20/04/2021)\n-# Santiago (UTC-3) · 7:10:00 pm",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -342,7 +342,7 @@
     },
     {
       "after": "time_short",
-      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m19:10:00\u001b[0m\n```\n**Timestamp Preview:** 🔗\n<t:1797631800:d><t:1797631800:t>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:d><t:1797631800:t>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · Short (20/04/2021)\n-# Santiago (UTC-3) · 7:10:00 pm",
+      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n19:10:00\n```\n**Timestamp Preview:** 🔗\n<t:1797631800:d><t:1797631800:t>\n**Timestamp Result (Copy this!):**\n```<t:1797631800:d><t:1797631800:t>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · Short (20/04/2021)\n-# Santiago (UTC-3) · 7:10:00 pm",
       "faces": [
         "⚙️||false",
         "Edit Time|🕐|false",
@@ -361,7 +361,7 @@
     },
     {
       "after": "edit time",
-      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m18:45:12\u001b[0m\n```\n**Timestamp Preview:** 🔗\n<t:1797630312:d><t:1797630312:t>\n**Timestamp Result (Copy this!):**\n```<t:1797630312:d><t:1797630312:t>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · Short (20/04/2021)\n-# Santiago (UTC-3) · 7:10:00 pm",
+      "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n18:45:12\n```\n**Timestamp Preview:** 🔗\n<t:1797630312:d><t:1797630312:t>\n**Timestamp Result (Copy this!):**\n```<t:1797630312:d><t:1797630312:t>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · Short (20/04/2021)\n-# Santiago (UTC-3) · 7:10:00 pm",
       "faces": []
     }
   ],
@@ -386,7 +386,7 @@
     }
   ],
   "setup region": {
-    "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```ansi\n\u001b[36m09:05:00\u001b[0m\n```\n**Timestamp Preview:**\n<t:1797595500:t>\n**Timestamp Result (Copy this!):**\n```<t:1797595500:t>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · None (no date shown)\n-# Santiago (UTC-3) · 7:10:00 pm",
+    "text": "## Timestamp Generator\n**User Time [[7:10:00 pm](https://time.is/20261218T191000)]** *(Santiago (UTC-3))*\n*Make sure it syncs with YOUR time!*\n**Raw Input**\n```\n09:05:00\n```\n**Timestamp Preview:**\n<t:1797595500:t>\n**Timestamp Result (Copy this!):**\n```<t:1797595500:t>```\n**🕐 Time format** · Short (16:20)\n**📅 Date format** · None (no date shown)\n-# Santiago (UTC-3) · 7:10:00 pm",
     "flags": 32832
   },
   "post after save": {

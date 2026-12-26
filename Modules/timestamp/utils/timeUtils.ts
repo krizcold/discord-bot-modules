@@ -245,32 +245,13 @@ export function getUserAdjustedDate(utcOffset: number, minuteModifier: number = 
 }
 
 /**
- * Format time with ANSI color codes for Discord
+ * The typed time, after its date when one is given, as a code block in the theme's own text colour
  */
-export function formatTimeWithANSI(timeStr: string): string {
-  // ANSI escape codes for Discord
-  // \u001b[36m = cyan, \u001b[0m = reset
-  return `\`\`\`ansi\n\u001b[36m${timeStr}\u001b[0m\n\`\`\``;
-}
-
-/**
- * Format date and time with ANSI color codes
- */
-export function formatDateTimeWithANSI(
-  day: number,
-  month: number,
-  year: number,
-  timeStr: string
-): string {
-  const dateStr = `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
-  return `\`\`\`ansi\n\u001b[34m${dateStr}\u001b[0m \u001b[36m${timeStr}\u001b[0m\n\`\`\``;
-}
-
-/**
- * Format time only with ANSI color codes
- */
-export function formatTimeOnlyWithANSI(timeStr: string): string {
-  return `\`\`\`ansi\n\u001b[36m${timeStr}\u001b[0m\n\`\`\``;
+export function formatRawInput(timeStr: string, date?: { day: number; month: number; year: number }): string {
+  const dateStr = date
+    ? `${String(date.day).padStart(2, '0')}/${String(date.month).padStart(2, '0')}/${date.year} `
+    : '';
+  return `\`\`\`\n${dateStr}${timeStr}\n\`\`\``;
 }
 
 /**

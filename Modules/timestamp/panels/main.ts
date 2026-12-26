@@ -24,8 +24,7 @@ import {
   getNowWallClockFromPrefs,
   getUserAdjustedDateFromPrefs,
   getTimezoneDisplayFromPrefs,
-  formatDateTimeWithANSI,
-  formatTimeOnlyWithANSI,
+  formatRawInput,
   getTimeIsLink,
   getFormatFromOptions,
   getTimeOptionStatus,
@@ -121,19 +120,8 @@ function buildMainContainer(context: PanelContext, state: TimestampSessionState,
   const wall = fillInputFromPrefs(state.input, prefs, now);
   const timestamp = calculateUnixTimestampFromPrefs(state.input, prefs, now);
 
-  // Format raw input with ANSI
   const timeText = [wall.hour, wall.minute, wall.second].map(n => String(n).padStart(2, '0')).join(':');
-  let formattedInput: string;
-  if (isUsingDate(state.input)) {
-    formattedInput = formatDateTimeWithANSI(
-      wall.day,
-      wall.month,
-      wall.year,
-      timeText
-    );
-  } else {
-    formattedInput = formatTimeOnlyWithANSI(timeText);
-  }
+  const formattedInput = formatRawInput(timeText, isUsingDate(state.input) ? wall : undefined);
 
   // Get format code from options
   const format = getFormatFromOptions(state.timeFormat, state.dateFormat, state.relative);

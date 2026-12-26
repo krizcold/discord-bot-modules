@@ -47,6 +47,7 @@ export function getPanelState(guildId: string, userId: string): ResponseManagerP
  * Set panel state for a user
  */
 export function setPanelState(guildId: string, userId: string, state: ResponseManagerPanelState): void {
+  cleanupExpiredStates();
   const key = getKey(guildId, userId);
   stateEntries.set(key, {
     state,
@@ -160,9 +161,9 @@ export function otherGroupWarning(typed: string): { type: 'warning'; message: st
 }
 
 /**
- * Clean up expired states (call periodically)
+ * Drops the states nobody used for 30 minutes, each time one is stored
  */
-export function cleanupExpiredStates(): void {
+function cleanupExpiredStates(): void {
   const now = Date.now();
   for (const [key, entry] of stateEntries.entries()) {
     if (now - entry.timestamp >= STATE_EXPIRY_MS) {
@@ -170,6 +171,3 @@ export function cleanupExpiredStates(): void {
     }
   }
 }
-
-// Cleanup every 10 minutes
-setInterval(cleanupExpiredStates, 10 * 60 * 1000);

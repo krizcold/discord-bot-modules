@@ -1,3 +1,7 @@
+// An interval a module starts when it loads is unref'd so the test run can end.
+const start = global.setInterval;
+global.setInterval = ((...args: Parameters<typeof start>) => start(...args).unref()) as typeof start;
+
 import { Client, ModalSubmitInteraction } from 'discord.js';
 import type { Giveaway } from '@bot/types/commandTypes';
 import type { PanelContext, PanelOptions, PanelResponse } from '@bot/types/panelTypes';
